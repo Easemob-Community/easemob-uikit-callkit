@@ -1,0 +1,76 @@
+{
+  "name": "@easemob-community/callkit-vue3-v5",
+  "version": "0.1.0",
+  "description": "Easemob CallKit for Vue 3 on IM SDK 5 (Web) — signaling, RTC adapter and call components",
+  "type": "module",
+  "main": "./dist/index.js",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./style.css": {
+      "import": "./dist/style.css",
+      "default": "./dist/style.css"
+    },
+    "./dist/*": "./dist/*"
+  },
+  "files": [
+    "dist"
+  ],
+  "sideEffects": [
+    "**/*.css"
+  ],
+  "scripts": {
+    "dev": "vite playground",
+    "dev:dist": "vite playground --mode dist",
+    "build": "vite build",
+    "build:pack": "pnpm run build && node -e \"require('fs').mkdirSync('../../release',{recursive:true})\" && pnpm pack --pack-destination ../../release",
+    "typecheck": "vue-tsc --noEmit --skipLibCheck",
+    "test": "vitest run",
+    "test:watch": "vitest"
+  },
+  "dependencies": {
+    "@easemob-community/callkit-core-v5": "workspace:*"
+  },
+  "peerDependencies": {
+    "agora-rtc-sdk-ng": "^4.14.0",
+    "easemob-websdk": ">=5.0.0 <6.0.0",
+    "vue": "^3.4.0"
+  },
+  "peerDependenciesMeta": {
+    "agora-rtc-sdk-ng": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "@types/node": "^24.3.0",
+    "@vitejs/plugin-vue": "^6.0.1",
+    "agora-rtc-sdk-ng": "^4.24.2",
+    "easemob-websdk": "5.2.0",
+    "typescript": "~5.8.3",
+    "vite": "^7.1.2",
+    "vite-plugin-dts": "^4.5.4",
+    "vitest": "^4.1.5",
+    "vue": "^3.5.18",
+    "vue-tsc": "^3.0.5"
+  },
+  "license": "MIT",
+  "author": "Easemob",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Easemob-Community/easemob-uikit-callkit.git",
+    "directory": "packages/callkit-v5-vue3"
+  },
+  "keywords": [
+    "easemob",
+    "chat",
+    "callkit",
+    "vue3",
+    "webrtc",
+    "agora",
+    "sdk5"
+  ]
+}

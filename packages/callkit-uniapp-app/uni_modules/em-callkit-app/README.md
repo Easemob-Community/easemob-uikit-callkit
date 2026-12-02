@@ -1,6 +1,6 @@
 # em-callkit-app
 
-环信 CallKit 的 UniApp Android/iOS 适配插件，基于 `easemob-websdk 5.x` 和 `agora-rtc`。
+环信 CallKit 的 UniApp Android/iOS 适配插件，基于 `easemob-websdk 5.x` 和 `em-agora-rtc-uts`。
 
 ## 平台
 
@@ -17,7 +17,7 @@
 | 依赖 | 形态 | 谁装 |
 |---|---|---|
 | `em-callkit-app` | uni_modules 插件 | 复制/插件市场导入 |
-| `agora-rtc` | uni_modules 插件（UTS 原生） | 见下方说明 |
+| `em-agora-rtc-uts` | uni_modules 插件（UTS 原生） | 见下方说明 |
 | `easemob-websdk@^5` | npm | **宿主** `npm i` |
 | `@easemob-community/callkit-core-v5` | npm | **宿主** `npm i` |
 
@@ -27,6 +27,28 @@
 > 为什么 websdk 必须宿主装：它在运行时被 `createCallKitHost` 直接调用
 > （`ChatClient.init` + `ChatManager` / `UserInfoManager` / `GroupManager`），
 > 由宿主控制版本才能和它自己的 IM 逻辑保持一致。
+
+### 安装步骤
+
+1. 从 DCloud 插件市场导入 `em-callkit-app`，检查其 `uni_modules.dependencies` 自动关联的 RTC 插件是否已下载。
+2. 在宿主项目安装 npm 依赖：
+
+```bash
+npm install easemob-websdk@^5 @easemob-community/callkit-core-v5
+```
+
+3. 确认目录结构如下，且没有同时安装另一套 RTC 原生插件：
+
+```text
+uni_modules/
+├── em-callkit-app
+└── em-agora-rtc-uts
+```
+
+4. 在 `pages.json` 注册 `/pages/call/call`，可复制验证工程的 `pages/call/call.nvue`。
+5. 制作包含 Agora RTC 的自定义基座或正式安装包。RTC 插件升级后必须重新制作基座。
+
+当前发布清单版本为 0.2.0，配套验证的 RTC Release 为 1.0.1。后续升级以插件市场和 GitHub Release 的实际版本为准。
 
 ## 快速接入（推荐）
 
@@ -44,8 +66,12 @@ const host = await createCallKitHost({
 
 // 单聊
 await host.inviteCall({ calleeUserId: 'user002', callType: 1 })
-// 群聊（不传 participantIds 就自动拉全群，排除自己）
-await host.inviteGroupCall({ groupId: 'group_001', callType: 2 })
+// 群聊：推荐只传用户勾选的成员；省略 participantIds 才会邀请全群（排除自己）
+await host.inviteGroupCall({
+  groupId: 'group_001',
+  participantIds: ['user003', 'user004'],
+  callType: 2
+})
 
 // 退出时
 await host.dispose()
@@ -57,7 +83,7 @@ await host.dispose()
 |---|---|
 | `appKey` / `userId` / `token` | 必填 |
 | `nickname` | 可选，通话页显示用 |
-| `defaultRtcAppId` | `getRTCToken` 未返回 appId 时兜底 |
+| `defaultRtcAppId` | 可选兜底。默认自动用 SDK 的 `getRTCTokenInfo()` 取 appId（与 Core 同源），一般不用配 |
 | `callPageUrl` | 通话页路径，默认 `/pages/call/call` |
 | `onNavigate` | 自定义导航（不用 `uni.navigateTo` 时传） |
 | `onEvent` | 通话事件回调，可做日志/埋点 |
@@ -106,15 +132,15 @@ const callkit = createUniappAppCallKit({
 })
 ```
 
-### 模式 B：`component`（复用 agora-rtc 自带通话 UI）
+### 模式 B：`component`（使用本插件内置通话 UI）
 
-不创建 `AgoraAppRtcAdapter`，Core 只走信令；`callkit.callUi` 桥接层把 `shouldJoinRtc` 等事件翻译成 `agora-call-one-to-one` / `agora-call-group` 的 props 与命令。
+不创建 `AgoraAppRtcAdapter`，Core 只走信令；`callkit.callUi` 桥接层把 `shouldJoinRtc` 等事件翻译成本插件内置的 `agora-call-one-to-one` / `agora-call-group` 的 props 与命令。
 
 ```ts
 const callkit = createUniappAppCallKit({
   client,
   rtcOwnership: 'component',
-  defaultRtcAppId: 'your-agora-app-id', // getRTCToken 未返回 appId 时兜底
+  defaultRtcAppId: 'your-agora-app-id', // 可选兜底；默认自动从 SDK 的 getRTCTokenInfo() 获取
   resolveProfile: (userId) => userCache[userId] // 可选：补全昵称头像
 })
 ```
@@ -163,7 +189,10 @@ send(type) {
 
 - `autoJoin` 恒为 `false`，入房由 `view.shouldJoin` 驱动，组件内部调 `ref.join()`。
 - 被叫 `incomingCall` 时四个必填参数（`appId/channelName/token/uid`）已就绪，可以直接渲染并振铃。
-- 主叫 `singleCallInvited` 时还没有 RTC 参数，先显示「正在呼叫」遮罩，等 `shouldJoinRtc` 再渲染组件。
+- 主叫 `singleCallInvited` 时还没有 uid/token，不能入房；主叫拨出时会自动向宿主 SDK
+  `getRTCTokenInfo()` 取 appId（与 Core 拉 token 同源），用独立 preview owner 先
+  `startPreview` 展示本地画面（微信式“自己预览 + 等待接听”），接听后把引擎交棒给会话；
+  该接口不可用时才退回「正在呼叫」遮罩，等 `shouldJoinRtc` 再渲染组件。
 - 静音/摄像头仍可调 `core.toggleAudio()` / `core.toggleVideo()`，桥接层会同步到组件，失败时回滚状态机。
 - 群聊时 `view.groupMode` 为 `true`，组件自动切到 `agora-call-group`。
 
@@ -188,8 +217,8 @@ send(type) {
 
 事件：`accept`、`refuse`、`hangup`、`audio-changed`、`video-changed`、`error`、`closed`。
 
-> 组件内部对 `agora-call-one-to-one` / `agora-call-group` 采用**显式 import**，
-> 不依赖 easycom 对 `uni_modules` 下 `.nvue` 的自动扫描——后者在部分 HBuilderX
+> `em-call-stage` 对本插件内置的 `agora-call-one-to-one` / `agora-call-group` 采用**显式 import**，
+> 不再依赖 easycom 对 `uni_modules` 下 `.nvue` 的自动扫描——后者在部分 HBuilderX
 > 版本或编译缓存下会漏，表现为 `Failed to resolve component`。
 
 已知限制：`agora-call-group` 的成员卡片标题写死为数字 UID，插件未提供 label 插槽，昵称需要宿主自建皮肤。
@@ -226,7 +255,7 @@ await callkit.core.inviteGroupCall({
 
 `packages/callkit-uniapp-app` 本身就是可运行的 HBuilderX 工程（`App.vue` / `pages.json` / `pages/index` / `pages/call`），演示「登录 → 单聊外呼 / 群聊外呼 → 来电自动进通话页 → 挂断返回」全流程，可直接对照抄 `common/callkit.ts` 的接入方式。
 
-`uni_modules/agora-rtc` 是 UTS 原生插件，**必须打自定义调试基座**；标准基座会报 `Agora RTC 4.x not found` 并导致通话页白屏。
+`uni_modules/em-agora-rtc-uts` 是 UTS 原生插件，**必须打自定义调试基座**；标准基座会报 `Agora RTC 4.x not found` 并导致通话页白屏。
 
 ## 约束
 
@@ -246,3 +275,69 @@ await callkit.core.inviteGroupCall({
 - `bind-error`：原生绑定失败事件
 
 离开通话前必须解绑本地和远端视频，再销毁 RTC Session。
+
+## 生命周期与账号切换
+
+- 登录成功后创建 Host；重复登录前先 `dispose()` 旧实例。
+- 退出账号时调用 `await host.dispose()`，确保先移除 IM 监听再登出，避免主动退出被误报为断连。
+- 账号切换后不得沿用旧账号缓存的 RTC App ID、昵称头像或通话状态。
+- 页面异常退出后调用 `host.markCallPageClosed()`，允许下一通来电再次自动导航。
+- 自定义导航失败时，宿主需要复位导航占用状态。
+
+## 权限与原生基座
+
+Android RTC 插件提供权限声明，但宿主仍需在运行时申请麦克风、摄像头权限。iOS 宿主需要配置对应用途说明。权限被拒绝后，应引导用户到系统设置恢复，再重新启动预览或加入通话。
+
+标准基座没有 Agora 原生模块。安装或更新 RTC 后，必须重新制作自定义基座并替换设备上的旧基座，否则可能出现 `Agora RTC 4.x not found`、预览黑屏或通话页白屏。
+
+## 发布包内容
+
+正式上传 DCloud 插件市场时，只发布组包生成的 `release/em-callkit-app` 目录。发布包应包含：
+
+- `index.ts` 与公开 `src/**`。
+- `.nvue` 组件和 `mixins/call-ui.js`。
+- `static/**` 铃声和图标。
+- `package.json`、本 README 和公开类型。
+
+不得包含：示例 `pages/`、测试文件、`node_modules`、`unpackage`、`.DS_Store`、本机绝对路径、RTC 插件源码或另一平台的 UI 文件。
+
+维护者在验证工程根目录执行：
+
+```bash
+pnpm typecheck
+pnpm test
+pnpm build:plugins
+```
+
+组包脚本会检查依赖、平台文件、公共源码一致性、缓存和本机路径。当前测试存在 8 项既有 `nvueBehavior.test.ts` 失败，发布前应修正测试或明确记录结论，不能宣称全部测试通过。
+
+## 上架前验收清单
+
+### 编译与安装
+
+- [ ] 空白 UniApp Vue 3 工程可以从市场导入本插件。
+- [ ] HBuilderX 自动下载且只下载匹配的 RTC 插件。
+- [ ] 宿主安装两个 npm peerDependencies 后编译无缺失模块。
+- [ ] Android 和 iOS 自定义基座均包含 Agora 原生能力。
+- [ ] 包内没有示例、测试、缓存、本机路径和重复 RTC 依赖。
+
+### 一对一通话
+
+- [ ] 语音和视频的主叫、被叫、接听、拒接、取消和挂断。
+- [ ] 主叫预览、接听后的视图交接、远端画面和本地画面。
+- [ ] 静音、摄像头开关、扬声器和摄像头切换。
+- [ ] 异常结束、断网恢复、IM 重连和前后台切换。
+
+### 群通话
+
+- [ ] 显式选择的成员收到群语音或群视频邀请。
+- [ ] 群成员加入、离开、无人接听和超时占位移除。
+- [ ] 群视频网格、小窗、本地与远端视图正常。
+- [ ] 群呼振铃、接听、挂断和连续多通通话正常。
+
+### 市场包复核
+
+- [ ] 使用市场实际下载包重新制作自定义基座并跑通核心流程。
+- [ ] 更新记录、版本号、仓库地址和平台兼容性与 `package.json` 一致。
+- [ ] 不将 typecheck、组包成功或文档完成描述为真机验收通过。
+

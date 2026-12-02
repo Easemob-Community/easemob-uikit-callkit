@@ -64,7 +64,7 @@ export default {
 		return {
 			view: emptyView(),
 			failure: '',
-			// agora-rtc 插件内部不处理状态栏，需要宿主让出这一段，否则顶部状态文字会被压
+			// em-agora-rtc-uts 插件内部不处理状态栏，需要宿主让出这一段，否则顶部状态文字会被压
 			safeTop: 0,
 			pageCallId: '',
 			closing: false,

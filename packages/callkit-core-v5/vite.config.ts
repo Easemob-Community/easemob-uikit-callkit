@@ -37,8 +37,8 @@ export default defineConfig({
     },
     outDir: 'dist',
     sourcemap: true,
-    // 构建环境可能禁止删除目录；声明产物由 tsc 覆盖写入，无需清空
-    emptyOutDir: false,
+    // 发布前清空旧产物，避免已删除源码或测试文件残留到 tgz
+    emptyOutDir: true,
     // es/cjs 保持未压缩（便于调试和 tree-shaking），umd/iife 在 fileName 中通过 .min.js 区分压缩版本
     minify: false,
   },

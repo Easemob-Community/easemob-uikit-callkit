@@ -124,6 +124,75 @@ describe('createUniappAppCallKit — rtcOwnership', () => {
     await callkit.dispose()
   })
 
+  it('SDK5 在线邀请和取消信令的 ext.ts 被截断时，真实 Core 仍正常来电和取消', async () => {
+    const { client, handlers } = createMockClient()
+    const callkit = createUniappAppCallKit({ client: client as any, rtcOwnership: 'component' })
+    const handler = Array.from(handlers.values())[0]
+    const invite = buildInviteMessage()
+    try {
+      await handler.onMessage({ ...invite, isOnline: true, timestamp: Date.now(), ext: { ...invite.ext, ts: 105935806 } })
+      expect(callkit.callUi!.getView()).toMatchObject({ visible: true, ringing: true, callDirection: 'incoming' })
+
+      const cancel = {
+        type: 'cmd', from: invite.from, to: invite.to, isOnline: true, timestamp: Date.now(),
+        body: { action: 'rtcCall' },
+        ext: { ...invite.ext, action: 'cancelCall', ts: 105949675 }
+      }
+      await handler.onMessage({ ...cancel, timestamp: Date.now() - 61_000 })
+      expect(callkit.callUi!.getView().visible).toBe(true)
+      await handler.onMessage(cancel)
+      expect(callkit.callUi!.getView().visible).toBe(false)
+    } finally {
+      await callkit.dispose()
+    }
+  })
+
+  it.each(['sender', 'envelope', 'unverifiable'] as const)('不会把旧邀请或无法验证的离线邀请当作来电：%s', async (source) => {
+    const { client, handlers } = createMockClient()
+    const callkit = createUniappAppCallKit({ client: client as any, rtcOwnership: 'component' })
+    const handler = Array.from(handlers.values())[0]
+    const invite = buildInviteMessage()
+    const now = Date.now()
+    const old = now - 60_000
+    try {
+      await handler.onMessage({
+        ...invite,
+        isOnline: source === 'envelope',
+        timestamp: source === 'envelope' ? old : now,
+        ext: { ...invite.ext, ts: source === 'sender' ? old : 105935806 }
+      })
+      expect(callkit.callUi!.getView().visible).toBe(false)
+      expect(client.getRTCTokenInfo).not.toHaveBeenCalled()
+    } finally {
+      await callkit.dispose()
+    }
+  })
+
+  it('component 模式：未配置 defaultRtcAppId 时，用 SDK 的 getRTCTokenInfo 自动补齐主叫预览 appId', async () => {
+    const { client } = createMockClient()
+
+    const callkit = createUniappAppCallKit({ client: client as any, rtcOwnership: 'component' })
+
+    callkit.callUi!.handleEvent({
+      type: 'singleCallInvited',
+      payload: {
+        callId: 'call_out',
+        channel: 'ch_out',
+        callType: CALL_TYPE.VIDEO_1V1,
+        callerUserId: 'user_local',
+        calleeUserId: 'user_b',
+        isCaller: true
+      }
+    } as any)
+
+    // 与 Core 同源：直接问 SDK，宿主不需要维护常量
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(callkit.callUi!.getView().appId).toBe('app_x')
+    expect(client.getRTCTokenInfo).toHaveBeenCalledTimes(1)
+
+    await callkit.dispose()
+  })
+
   it('component 模式 RTC 错误经真实 Core 暴露给宿主', async () => {
     const { client } = createMockClient()
     const onEvent = vi.fn()

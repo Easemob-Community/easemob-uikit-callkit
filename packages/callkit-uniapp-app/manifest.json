@@ -1,7 +1,7 @@
 {
     "name" : "easemob-callkit-uniapp-app-demo",
     "appid" : "__UNI__9A97F59",
-    "description" : "环信 CallKit UniApp App 示例（agora-rtc 原生 UI）",
+    "description" : "环信 CallKit UniApp App 示例（em-agora-rtc-uts 原生 UI）",
     "versionName" : "0.1.0",
     "versionCode" : 100,
     "transformPx" : false,

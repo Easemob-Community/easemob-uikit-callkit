@@ -20,6 +20,7 @@ type Listener = (view: any) => void
 
 const bus = new Map<string, Set<(payload: any) => void>>()
 const navigateTo = vi.fn()
+const connectionHandlers = new Map<string, Record<string, (payload?: any) => void>>()
 
 ;(globalThis as any).uni = {
   $on(event: string, handler: (payload: any) => void) {
@@ -76,6 +77,12 @@ function createFakeClient(getMembers?: () => unknown) {
   return {
     login: mocks.login,
     logout: mocks.logout,
+    addEventHandler: vi.fn((id: string, handlers: Record<string, (payload?: any) => void>) => {
+      connectionHandlers.set(id, handlers)
+    }),
+    removeEventHandler: vi.fn((id: string) => {
+      connectionHandlers.delete(id)
+    }),
     groupManager: {
       getGroup: vi.fn(() => ({
         getMembers: vi.fn(getMembers || (async () => ({ items: [], hasMore: false })))
@@ -96,6 +103,7 @@ describe('createCallKitHost', () => {
 
   beforeEach(() => {
     bus.clear()
+    connectionHandlers.clear()
     navigateTo.mockClear()
     Object.values(mocks).forEach((fn) => fn.mockClear())
     mocks.login.mockResolvedValue(undefined)
@@ -209,6 +217,33 @@ describe('createCallKitHost', () => {
       host.inviteGroupCall({ groupId: 'g1', callType: CALL_TYPE.AUDIO_MULTI })
     ).rejects.toThrow(/没有其他成员/)
     expect(callkit.core.inviteGroupCall).not.toHaveBeenCalled()
+  })
+
+  it('IM 断连与重连触发回调，登录后的首次连接不误报', async () => {
+    const onImConnectionChange = vi.fn()
+    const host = await createCallKitHost({ ...baseOptions, onImConnectionChange })
+    // 登录成功即已连接，不应触发「恢复」提示
+    expect(onImConnectionChange).not.toHaveBeenCalled()
+
+    const handlers = Array.from(connectionHandlers.values())[0]
+    handlers.onDisconnected({ reason: 'heartbeat-failed' })
+    expect(onImConnectionChange).toHaveBeenLastCalledWith({
+      state: 'disconnected',
+      reason: 'heartbeat-failed'
+    })
+
+    // 重复的断开事件不重复提示
+    handlers.onDisconnected({ reason: 'heartbeat-failed' })
+    expect(onImConnectionChange).toHaveBeenCalledTimes(1)
+
+    handlers.onConnected()
+    expect(onImConnectionChange).toHaveBeenLastCalledWith({ state: 'connected', reason: undefined })
+    expect(onImConnectionChange).toHaveBeenCalledTimes(2)
+
+    // dispose 后不再回调
+    await host.dispose()
+    handlers.onDisconnected({ reason: 'close' })
+    expect(onImConnectionChange).toHaveBeenCalledTimes(2)
   })
 
   it('dispose 断开监听、销毁 CallKit 并登出，且可重复调用', async () => {

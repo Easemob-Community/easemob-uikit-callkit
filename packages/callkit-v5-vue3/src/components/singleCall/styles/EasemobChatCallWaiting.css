@@ -1,0 +1,119 @@
+.call-waiting {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  color: white;
+  background: #1a1a1a;
+}
+
+.caller-info {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  margin-bottom: 50px;
+}
+
+.caller-avatar {
+  width: 120px;
+  height: 120px;
+  border-radius: var(--callkit-avatar-radius, 50%);
+  background: rgba(255, 255, 255, 0.1);
+  margin-bottom: 20px;
+  position: relative;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.caller-avatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  border-radius: var(--callkit-avatar-radius, 50%);
+}
+
+.avatar-fallback {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 48px;
+  font-weight: 600;
+  color: var(--callkit-avatar-fallback-color, rgba(255, 255, 255, 0.8));
+  background: var(--callkit-avatar-fallback-bg, linear-gradient(135deg, #667eea 0%, #764ba2 100%));
+}
+
+.caller-details {
+  text-align: center;
+}
+
+.caller-details h3 {
+  font-size: 24px;
+  margin: 0 0 10px 0;
+  font-weight: normal;
+}
+
+.caller-details p {
+  font-size: var(--callkit-user-name-size, 32px);
+  color: var(--callkit-user-name-color, inherit);
+  margin: 0 0 10px 0;
+  font-weight: bold;
+}
+
+.call-type-indicator {
+  font-size: 18px;
+  color: var(--callkit-status-text-color, rgba(255, 255, 255, 0.7));
+}
+
+.waiting-controls {
+  display: flex;
+  gap: 30px;
+  margin-bottom: 40px;
+}
+
+.cancel-btn {
+  width: 56px;
+  height: 56px;
+  border-radius: 50%;
+  border: none;
+  background: #ff4757;
+  color: white;
+  cursor: pointer;
+  font-size: 16px;
+  transition: all 0.3s;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.cancel-btn:hover {
+  background: #ff3838;
+  transform: scale(1.05);
+}
+
+.switch-btn {
+  width: 80px;
+  height: 80px;
+  border-radius: 50%;
+  border: none;
+  background: #007bff;
+  color: white;
+  cursor: pointer;
+  font-size: 16px;
+  transition: all 0.3s;
+}
+
+.switch-btn:hover {
+  background: #0056b3;
+  transform: scale(1.05);
+}
+
+.waiting-timer {
+  font-size: 20px;
+  color: rgba(255, 255, 255, 0.7);
+}

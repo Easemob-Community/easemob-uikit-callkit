@@ -2,10 +2,13 @@
 
 /**
  * 切换测试模式：源码模式 vs tgz 包模式
- * 
+ *
  * 用法：
- *   node switch-mode.mjs source    # 切换到源码模式
- *   node switch-mode.mjs tgz       # 切换到 tgz 包模式
+ *   node switch-mode.mjs source    # 切换到源码模式（Vite alias 直连 packages/callkit-vue3/src）
+ *   node switch-mode.mjs tgz       # 切换到 tgz 包模式（依赖 release/ 下的 tgz）
+ *
+ * tgz 文件名中的版本号从 packages/callkit-vue3/package.json 动态读取，
+ * 避免每次发版后脚本里的版本号漂移。
  */
 
 import fs from 'fs'
@@ -17,39 +20,49 @@ const __dirname = path.dirname(__filename)
 
 const mode = process.argv[2]
 const packageJsonPath = path.resolve(__dirname, '../package.json')
+const vue3PackageJsonPath = path.resolve(__dirname, '../../packages/callkit-vue3/package.json')
 
 if (!mode || !['source', 'tgz'].includes(mode)) {
   console.log('Usage: node switch-mode.mjs <source|tgz>')
   process.exit(1)
 }
 
+const DEP_NAME = '@easemob-community/callkit-vue3'
+
 const pkg = JSON.parse(fs.readFileSync(packageJsonPath, 'utf8'))
-const hasTgzDep = pkg.dependencies && pkg.dependencies['@easemob-community/callkit-vue3']
+const vue3Pkg = JSON.parse(fs.readFileSync(vue3PackageJsonPath, 'utf8'))
+const version = vue3Pkg.version
+const tgzRelativePath = `file:../release/easemob-community-callkit-vue3-${version}.tgz`
+const tgzPath = path.resolve(__dirname, `../../release/easemob-community-callkit-vue3-${version}.tgz`)
+
+const writePackageJson = () => {
+  fs.writeFileSync(packageJsonPath, JSON.stringify(pkg, null, 2) + '\n')
+}
 
 if (mode === 'source') {
-  if (hasTgzDep) {
-    delete pkg.dependencies['@easemob-community/callkit-vue3']
-    fs.writeFileSync(packageJsonPath, JSON.stringify(pkg, null, 2) + '\n')
-    console.log('✓ Switched to SOURCE mode (using lib/ directory)')
+  if (pkg.dependencies && pkg.dependencies[DEP_NAME]) {
+    delete pkg.dependencies[DEP_NAME]
+    writePackageJson()
+    console.log('✓ Switched to SOURCE mode (using Vite alias -> packages/callkit-vue3/src)')
     console.log('  Run "pnpm install" to update dependencies')
   } else {
     console.log('✓ Already in SOURCE mode')
   }
 } else if (mode === 'tgz') {
-  const tgzPath = path.resolve(__dirname, '../../release/easemob-community-callkit-vue3-2.1.3.tgz')
   if (!fs.existsSync(tgzPath)) {
     console.error('✗ Error: tgz file not found at ' + tgzPath)
     console.error('  Please run "pnpm run build:pack" in the project root first')
     process.exit(1)
   }
 
-  if (!hasTgzDep) {
-    pkg.dependencies = pkg.dependencies || {}
-    pkg.dependencies['@easemob-community/callkit-vue3'] = 'file:../release/easemob-community-callkit-vue3-2.1.3.tgz'
-    fs.writeFileSync(packageJsonPath, JSON.stringify(pkg, null, 2) + '\n')
-    console.log('✓ Switched to TGZ mode (using .tgz package)')
+  pkg.dependencies = pkg.dependencies || {}
+  const current = pkg.dependencies[DEP_NAME]
+  if (current !== tgzRelativePath) {
+    pkg.dependencies[DEP_NAME] = tgzRelativePath
+    writePackageJson()
+    console.log('✓ Switched to TGZ mode (using ' + path.basename(tgzPath) + ')')
   } else {
-    console.log('✓ Already in TGZ mode')
+    console.log('✓ Already in TGZ mode (' + path.basename(tgzPath) + ')')
   }
 
   // 强制删除 pnpm 缓存的旧 tgz 包，确保后续安装重新读取最新文件
@@ -72,5 +85,5 @@ if (mode === 'source') {
     console.log('  Cleared old node_modules/@easemob-community/callkit-vue3')
   }
 
-  console.log('  Run "pnpm add file:../release/easemob-community-callkit-vue3-2.1.3.tgz" to install the latest tgz package')
+  console.log('  Run "pnpm install" to install the latest tgz package')
 }

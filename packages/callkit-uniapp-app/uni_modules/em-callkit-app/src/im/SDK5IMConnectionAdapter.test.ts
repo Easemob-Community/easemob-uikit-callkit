@@ -137,7 +137,8 @@ describe('createSDK5IMAdapter', () => {
 
     adapter.connection.addEventHandler('test', { onTextMessage, onCmdMessage })
     await handlers.get('test')!.onMessage(createFakeMessage({
-      ext: { action: 'invite', callId: 'call_1' },
+      isOnline: true,
+      ext: { action: 'invite', callId: 'call_1', ts: 105935806 },
       body: { content: 'call me' }
     }))
 
@@ -145,8 +146,12 @@ describe('createSDK5IMAdapter', () => {
       id: 'local_1',
       from: 'user_a',
       msg: 'call me',
-      ext: { action: 'invite', callId: 'call_1' }
+      time: expect.any(Number),
+      ext: { action: 'invite', callId: 'call_1', ts: expect.any(Number) }
     }))
+    const [normalized] = onTextMessage.mock.calls[0]
+    expect(normalized.time).toBe(normalized.timestamp)
+    expect(normalized.ext.ts).toBe(normalized.timestamp)
     expect(onCmdMessage).not.toHaveBeenCalled()
   })
 
@@ -159,16 +164,103 @@ describe('createSDK5IMAdapter', () => {
     adapter.connection.addEventHandler('test', { onTextMessage, onCmdMessage })
     await handlers.get('test')!.onMessage(createFakeMessage({
       type: 'cmd',
-      ext: { action: 'alert', callId: 'call_1' },
+      ext: { action: 'alert', callId: 'call_1', ts: Date.now() },
       body: { action: 'rtcCall' }
     }))
 
     expect(onCmdMessage).toHaveBeenCalledWith(expect.objectContaining({
       id: 'local_1',
       action: 'rtcCall',
-      ext: { action: 'alert', callId: 'call_1' }
+      time: expect.any(Number),
+      ext: { action: 'alert', callId: 'call_1', ts: expect.any(Number) }
     }))
     expect(onTextMessage).not.toHaveBeenCalled()
+  })
+
+  it('保留较早的有效时间，不因新的信封时间放过旧信令', async () => {
+    const { client, handlers } = createMockClient()
+    const adapter = createSDK5IMAdapter(client)
+    const onTextMessage = vi.fn()
+    adapter.connection.addEventHandler('test', { onTextMessage })
+    const timestamp = Date.now()
+    const senderTime = timestamp - 90_000
+    const message = createFakeMessage({
+      timestamp, isOnline: false,
+      ext: { action: 'invite', callId: 'call_1', ts: String(senderTime) }
+    })
+    await handlers.get('test')!.onMessage(message)
+
+    expect(onTextMessage).toHaveBeenCalledWith(expect.objectContaining({
+      timestamp, time: senderTime, ext: { action: 'invite', callId: 'call_1', ts: senderTime }
+    }))
+    expect(message.ext?.ts).toBe(String(senderTime))
+  })
+
+  it('离线信令有独立的有效时间时仍交给 Core 判定', async () => {
+    const { client, handlers } = createMockClient()
+    const adapter = createSDK5IMAdapter(client)
+    const onCmdMessage = vi.fn()
+    adapter.connection.addEventHandler('test', { onCmdMessage })
+    const timestamp = Date.now()
+    const time = timestamp - 5_000
+    const message = {
+      ...createFakeMessage({
+        type: 'cmd', body: { action: 'rtcCall' }, ext: { action: 'cancelCall', ts: 105949675 },
+        timestamp, isOnline: false
+      }),
+      time
+    }
+    await handlers.get('test')!.onMessage(message)
+    expect(onCmdMessage).toHaveBeenCalledWith(expect.objectContaining({ time, ext: { action: 'cancelCall', ts: time } }))
+  })
+
+  it('只用同一通邀请的推送扩展恢复截断的发送时间', async () => {
+    const { client, handlers } = createMockClient()
+    const adapter = createSDK5IMAdapter(client)
+    const onTextMessage = vi.fn()
+    adapter.connection.addEventHandler('test', { onTextMessage })
+    const timestamp = Date.now()
+    const ts = timestamp - 90_000
+    const onMessage = handlers.get('test')!.onMessage
+    const ext = { action: 'invite', callId: 'call_group', ts: 105935806 }
+    await onMessage(createFakeMessage({ timestamp, isOnline: false, ext: {
+      ...ext, em_push_ext: { custom: { action: 'invite', callId: 'other_call', ts } }
+    } }))
+    expect(onTextMessage).not.toHaveBeenCalled()
+    await onMessage(createFakeMessage({ timestamp, isOnline: false, ext: {
+      ...ext, em_push_ext: { custom: { action: 'invite', callId: ext.callId, ts } }
+    } }))
+    expect(onTextMessage).toHaveBeenCalledWith(expect.objectContaining({ time: ts, ext: expect.objectContaining({ ts }) }))
+  })
+
+  it.each([0, 105935806, 1_795_402_266, NaN, Infinity, 'invalid'])('不转发没有有效时间的呼叫信令（%s）', async (ts) => {
+    const { client, handlers } = createMockClient()
+    const adapter = createSDK5IMAdapter(client)
+    const onTextMessage = vi.fn()
+    const onCmdMessage = vi.fn()
+    adapter.connection.addEventHandler('test', { onTextMessage, onCmdMessage })
+    const onMessage = handlers.get('test')!.onMessage
+    const timestamp = Date.now() + 120_000
+    await onMessage(createFakeMessage({ timestamp, isOnline: true, ext: { action: 'invite', ts } }))
+    await onMessage(createFakeMessage({ timestamp, isOnline: true, type: 'cmd', body: { action: 'rtcCall' }, ext: { action: 'cancelCall', ts } }))
+    expect(onTextMessage).not.toHaveBeenCalled()
+    expect(onCmdMessage).not.toHaveBeenCalled()
+  })
+
+  it('普通文本和非通话 CMD 不做信令时间适配', async () => {
+    const { client, handlers } = createMockClient()
+    const adapter = createSDK5IMAdapter(client)
+    const onTextMessage = vi.fn()
+    const onCmdMessage = vi.fn()
+    adapter.connection.addEventHandler('test', { onTextMessage, onCmdMessage })
+    const onMessage = handlers.get('test')!.onMessage
+    const ext = { ts: 105935806 }
+    await onMessage(createFakeMessage({ ext }))
+    await onMessage(createFakeMessage({ type: 'cmd', body: { action: 'other' }, ext }))
+    expect(onTextMessage.mock.calls[0][0]).toMatchObject({ msg: 'hello', ext })
+    expect(onCmdMessage.mock.calls[0][0]).toMatchObject({ action: 'other', ext })
+    expect(onTextMessage.mock.calls[0][0]).not.toHaveProperty('time')
+    expect(onCmdMessage.mock.calls[0][0]).not.toHaveProperty('time')
   })
 
   it('忽略非文本/CMD 消息', async () => {

@@ -9,7 +9,7 @@ import {
  * RTC 会话所有权。
  *
  * - `adapter`（默认）：CallKitCore 持有 rtcAdapter，由 Core 自动 join/leave/publish。
- * - `component`：RTC 交给 agora-rtc 的默认 UI 组件独占，Core 只负责信令，
+ * - `component`：RTC 交给 RTC 的默认 UI 组件独占，Core 只负责信令，
  *   通过本桥接层把 shouldJoinRtc 等事件翻译成组件 props 与命令。
  *
  * 两者不可同时挂载：组件内部会 `new RtcCallSession()`，与 AgoraAppRtcAdapter
@@ -52,7 +52,7 @@ export interface CallViewProps {
   ringing: boolean
   /**
    * 该调组件 join() 了（由 shouldJoinRtc 驱动）。
-   * agora-rtc 组件固定 autoJoin=false，入房时机完全由这个标志决定：
+   * RTC 组件固定 autoJoin=false，入房时机完全由这个标志决定：
    * 页面看到它变 true 再调 ref.join()，避免 props 还没就绪就入房。
    */
   shouldJoin: boolean
@@ -80,7 +80,7 @@ export interface CallViewProps {
   videoCommandId?: number
 }
 
-/** 组件 ref 暴露的方法子集（对应 agora-rtc 的 AgoraCallMethods） */
+/** 组件 ref 暴露的方法子集（对应 RTC 的 AgoraCallMethods） */
 export interface CallViewComponent {
   join(): Promise<unknown>
   setAudioMuted(muted: boolean): Promise<void>
@@ -90,8 +90,15 @@ export interface CallViewComponent {
 
 export interface CallUiBridgeOptions {
   core: CallKitCore
-  /** RTC Token 未返回 appId 时的兜底 */
+  /** RTC Token 未返回 appId 时的兜底；配置后优先于 resolveRtcAppId */
   defaultRtcAppId?: string
+  /**
+   * 按需解析 RTC App ID，用于主叫拨出阶段的本地预览。
+   * 适配层默认接到宿主 SDK 的 `getRTCTokenInfo({ channelName })`，与 Core 拉 token 同源，
+   * 因此不会出现「预览用一个 appId、入房用另一个」的配置漂移。
+   * 只需首次成功一次，调用方负责缓存。
+   */
+  resolveRtcAppId?: (channel: string) => Promise<string | undefined> | string | undefined
   /** 当前登录用户 ID，用于从群成员快照中排除本机 */
   localUserId?: string
   /** 按 userId 查昵称头像（异步场景请自行预热缓存，桥接层保持同步） */
@@ -129,6 +136,8 @@ export interface CallUiBridge {
   handleMediaCommandError?(kind: 'audio' | 'video', commandId: number, error: unknown): void
   /** 通话结束后重置可见性与入房参数（页面退场动画结束后调用） */
   reset(): void
+  /** 账号切换时调用：作废已缓存的 RTC App ID 与在途请求 */
+  invalidateRtcAppId(): void
   dispose(): void
 }
 
@@ -188,7 +197,7 @@ function createEmptyView(): CallViewProps {
 }
 
 /**
- * 创建「Core 信令 ↔ agora-rtc 默认 UI」之间的桥接。
+ * 创建「Core 信令 ↔ RTC 默认 UI」之间的桥接。
  *
  * 设计要点：
  * 1. 不依赖 vue：`view` 是普通对象，页面自行用 reactive/computed 承接，
@@ -219,6 +228,11 @@ export function createCallUiBridge(options: CallUiBridgeOptions): CallUiBridge {
   let rtcReportQueue: Promise<void> = Promise.resolve()
   const rtcUidToUserId = new Map<string, string>()
   const listeners = new Set<(view: CallViewProps) => void>()
+  // resolveRtcAppId 的结果缓存：一次通话内可能被多次触发，成功一次后不再重复请求
+  let resolvedRtcAppId = ''
+  let rtcAppIdTask: Promise<string | undefined> | null = null
+  // 账号切换时自增，用于丢弃旧账号在途请求的结果
+  let rtcAppIdEpoch = 0
 
   const log = (message: string, data?: unknown) => options.logger?.(`[CallUiBridge] ${message}`, data)
 
@@ -248,6 +262,50 @@ export function createCallUiBridge(options: CallUiBridgeOptions): CallUiBridge {
   const reportError = (error: unknown, context: string) => {
     log(`${context} 失败`, error)
     options.onError?.(error, context)
+  }
+
+  /**
+   * 主叫拨出时信令里没有 appId，而本地预览必须先有 appId 才能 initialize。
+   * 取值优先级：显式 defaultRtcAppId → resolveRtcAppId（与 Core 同源）。
+   * 异步结果回来时若已切到下一通，直接丢弃，避免把旧 appId 写到新通话上。
+   */
+  const applyResolvedRtcAppId = (expectedCallId: string, channel: string) => {
+    if (options.defaultRtcAppId || view.appId) return
+    const channelName = String(channel || '').trim()
+    if (!channelName) return
+    const epoch = rtcAppIdEpoch
+    const apply = (appId?: string) => {
+      if (!appId || disposed || epoch !== rtcAppIdEpoch) return
+      // 结果回来时可能已经切到下一通，不能把旧 appId 写到新通话上
+      if (view.callId !== expectedCallId || view.appId) return
+      patch({ appId })
+    }
+    // 已解析过就直接用缓存，切下一通时不需要再请求
+    if (resolvedRtcAppId) {
+      apply(resolvedRtcAppId)
+      return
+    }
+    const resolver = options.resolveRtcAppId
+    if (!resolver) return
+    if (!rtcAppIdTask) {
+      const task = Promise.resolve()
+        .then(() => resolver(channelName))
+        .then((appId) => {
+          const value = appId ? String(appId) : ''
+          // 换账号后旧请求仍可能返回，只允许当前账号的结果进缓存
+          if (value && epoch === rtcAppIdEpoch) resolvedRtcAppId = value
+          return value
+        })
+        .catch((error) => {
+          reportError(error, '自动获取 RTC App ID')
+          return ''
+        })
+        .finally(() => {
+          if (rtcAppIdTask === task) rtcAppIdTask = null
+        })
+      rtcAppIdTask = task
+    }
+    void rtcAppIdTask.then(apply)
   }
 
   const createGroupParticipant = (
@@ -615,11 +673,15 @@ export function createCallUiBridge(options: CallUiBridgeOptions): CallUiBridge {
           audioMuted: state.audioEnabled === false,
           videoMuted: state.videoEnabled === false
         })
+        // 服务端未下发 appId 时按需补齐，避免来电直接无声无画
+        if (!p.appId) applyResolvedRtcAppId(p.callId, p.channel)
         break
       }
 
       case 'singleCallInvited': {
-        // 主叫发出邀请成功：此时还拿不到 appId/uid/token，只能先给一个「正在呼叫」界面。
+        // 主叫发出邀请成功：信令里还没有 uid/token，不能入房。
+        // 先写入 appId（显式 defaultRtcAppId，或与 Core 同源的异步解析结果），
+        // 让 UI 层可以在拨出等待时用独立 preview owner 启动本地摄像头预览（不 join 频道）。
         // 不处理这个事件的话，主叫点完呼叫什么都不发生，直到被叫接听才会跳页。
         const p = event.payload
         if (!p.isCaller) break
@@ -632,7 +694,7 @@ export function createCallUiBridge(options: CallUiBridgeOptions): CallUiBridge {
         patch({
           visible: true,
           callId: p.callId,
-          appId: '',
+          appId: options.defaultRtcAppId || '',
           channelName: p.channel,
           token: '',
           uid: 0,
@@ -657,6 +719,9 @@ export function createCallUiBridge(options: CallUiBridgeOptions): CallUiBridge {
           audioMuted: core.getSingleCallState().audioEnabled === false,
           videoMuted: core.getSingleCallState().videoEnabled === false
         })
+        // 主叫拨出即预览：只有一对一视频需要。群聊/语音的 shouldJoinRtc 会带真实 appId，
+        // 在这里解析只会多打一次接口。
+        if (!isGroup && isVideoCallType(p.callType)) applyResolvedRtcAppId(p.callId, p.channel)
         break
       }
 
@@ -850,6 +915,13 @@ export function createCallUiBridge(options: CallUiBridgeOptions): CallUiBridge {
       invalidateMediaCommands()
       view = createEmptyView()
       notify()
+    },
+
+    invalidateRtcAppId() {
+      // 只清缓存与在途结果，不影响当前通话已经写进 view 的 appId
+      rtcAppIdEpoch += 1
+      resolvedRtcAppId = ''
+      rtcAppIdTask = null
     },
 
     dispose() {

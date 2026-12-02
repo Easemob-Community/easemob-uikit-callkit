@@ -44,7 +44,7 @@ function cancelledError(operation: string): Error {
 
 function unsupportedError(operation: string): Error {
   return new Error(
-    `[AgoraAppRtcAdapter] ${operation} 不支持：当前 agora-rtc 插件没有暴露该能力；` +
+    `[AgoraAppRtcAdapter] ${operation} 不支持：当前 RTC 插件没有暴露该能力；` +
       '需要先扩展 UTS 原生桥接，不能静默忽略'
   )
 }

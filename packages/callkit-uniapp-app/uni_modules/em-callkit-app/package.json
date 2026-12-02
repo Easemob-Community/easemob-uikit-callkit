@@ -2,8 +2,8 @@
   "name": "em-callkit-app",
   "id": "em-callkit-app",
   "displayName": "环信 CallKit SDK5 App",
-  "version": "0.1.0",
-  "description": "环信 CallKit UniApp Android/iOS 适配插件，基于 easemob-websdk 5.x 与 agora-rtc",
+  "version": "0.2.0",
+  "description": "环信 CallKit UniApp Android/iOS 适配插件，基于 easemob-websdk 5.x 与 em-agora-rtc-uts",
   "keywords": [
     "easemob",
     "callkit",
@@ -25,7 +25,7 @@
   },
   "uni_modules": {
     "dependencies": [
-      "agora-rtc"
+      "em-agora-rtc-uts"
     ],
     "encrypt": [],
     "platforms": {

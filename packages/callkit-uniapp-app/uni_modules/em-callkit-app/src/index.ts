@@ -1,7 +1,11 @@
 export { createUniappAppCallKit } from './core-adapter'
 export type { CreateUniappAppCallKitOptions, UniappAppCallKit } from './core-adapter'
 export { createCallKitHost } from './host/createCallKitHost'
-export type { CallKitHost, CreateCallKitHostOptions } from './host/createCallKitHost'
+export type {
+  CallKitHost,
+  CreateCallKitHostOptions,
+  ImConnectionChangeEvent
+} from './host/createCallKitHost'
 export { createCallUiBridge } from './ui/callUiBridge'
 export type {
   CallUiBridge,

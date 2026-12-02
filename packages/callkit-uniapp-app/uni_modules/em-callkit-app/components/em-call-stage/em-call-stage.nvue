@@ -1,6 +1,13 @@
 <template>
 	<view v-if="view.visible" class="em-call-stage" :style="rootStyle">
 		<!--
+			直接使用 agora-video-view，与插件自带通话 UI 写法完全一致：
+			UTS 组件不监听属性变化，且 renderType 必须是合法的 texture/surface，
+			经过 Vue 包装层时 kebab-case 属性可能传不进去，导致 bindVideo 直接返回 -2。
+		-->
+		<agora-video-view v-if="previewActive && !mediaReady" ref="previewVideo" :style="previewVideoStyle"
+			:uid="0" renderMode="hidden" renderType="texture" @bind-error="handlePreviewBindError" />
+		<!--
 			一对多：agora-call-group 无呼叫页 / 无方向概念，
 			振铃阶段由本组件自绘遮罩 + 操作条；接通后仍是插件原生网格。
 		-->
@@ -16,17 +23,18 @@
 			@hangup="handleHangup" @error="handleError"
 			@audio-changed="handleAudioChanged" @video-changed="handleVideoChanged" />
 
-		<!-- 一对一：接通后是插件原生双窗 UI；振铃阶段被下方遮罩整屏盖住 -->
+		<!-- 一对一：接通后是插件原生双窗 UI；振铃阶段优先复用插件呼叫页，拿不到房间信息时才用下方遮罩 -->
 		<!--
-			show-calling=false：否则遮罩撤掉后会再进一次插件的呼叫页
-			（callingVisible 在 joining 时就为真），形成「遮罩 → 插件呼叫页 → 视频」三层跳变。
+			show-calling=true：单聊直接复用插件自带的微信式呼叫页（来电与呼出等待），
+			接听/拒接通过 control-extra 插槽提供。
 			ringtone-enabled 恒为 false：铃音统一由本组件播（见 syncRingtone），
 			插件只留画面。否则单聊来电会和自己播的 incoming.mp3 双响。
 		-->
-		<agora-call-one-to-one v-else-if="mediaReady" ref="call" :key="componentKey" :app-id="view.appId"
+		<agora-call-one-to-one v-else-if="mediaReady && !previewReleasing" ref="call" :key="componentKey" :app-id="view.appId"
 			:channel-name="view.channelName" :token="view.token" :uid="view.uid" :media-type="view.mediaType"
-			:theme="theme" :auto-join="false" :show-calling="false" :ringtone-enabled="false"
-			:call-direction="view.callDirection" :ringing="view.ringing && !accepting"
+			:theme="theme" :auto-join="false" :show-calling="true" :ringtone-enabled="false"
+			:calling-text="callingText" :calling-hangup-text="isIncoming ? rejectText : '取消'"
+			:call-direction="view.callDirection" :ringing="view.ringing"
 			:remote-name="view.remoteName" :remote-avatar="view.remoteAvatar"
 			:initial-audio-muted="view.audioMuted" :initial-video-muted="view.videoMuted"
 			:show-controls="!view.ringing"
@@ -34,24 +42,39 @@
 			@joined="handleJoined" @left="handleLeft" @user-joined="handleUserJoined" @user-offline="handleUserOffline"
 			@remote-audio-state-changed="handleRemoteAudioState" @remote-video-state-changed="handleRemoteVideoState"
 			@hangup="handleHangup" @error="handleError"
-			@audio-changed="handleAudioChanged" @video-changed="handleVideoChanged" />
+			@audio-changed="handleAudioChanged" @video-changed="handleVideoChanged">
+			<template #control-extra>
+				<view v-if="ringingVisible && !view.groupMode && !waiting" class="ringing-actions">
+					<view class="action-btn" :style="{ backgroundColor: colors.danger }" @click="handleHangup">
+						<text class="action-text" :style="{ color: colors.text }">{{ isIncoming ? rejectText : '取消' }}</text>
+					</view>
+					<view v-if="isIncoming" class="action-btn" :style="{ backgroundColor: colors.accent }" @click="accept">
+						<text class="action-text" :style="{ color: colors.text }">{{ acceptText }}</text>
+					</view>
+				</view>
+			</template>
+		</agora-call-one-to-one>
 
 		<!--
-			振铃遮罩：整屏覆盖，为什么不用插件自带的呼叫页：
-			1. 主叫拿不到 appId/uid/token，agora-call-one-to-one 的呼叫页要求
-			   `joining || joined`（第 457 行只给 incoming+ringing 开了后门），渲不出来；
-			2. agora-call-group 完全没有呼叫页和振铃；
-			3. 插件呼叫页没有接听/拒接——文档原话「不包含邀请、振铃、接听/拒接等信令逻辑」。
-			单聊来电其实插件会显示微信式呼叫页，但为了和呼出、群聊统一，这里一并盖住。
-			铃音由本组件统一播（syncRingtone），遮罩只挡视觉，不影响声音。
+			振铃遮罩：只覆盖两类无法复用插件呼叫页的场景：
+			1. 主叫刚发出邀请时拿不到 appId/uid，agora-call-one-to-one 还没挂载；
+			2. 群聊（agora-call-group 没有呼叫页和振铃）。
+			单聊来电与呼出接通后都走插件自带的微信式呼叫页；铃音由本组件统一播，
+			遮罩只挡视觉，不影响声音。
 		-->
-		<view v-if="ringingVisible" class="incoming-cover" :style="coverStyle">
-			<view class="cover-avatar" :style="{ backgroundColor: colors.placeholder }">
-				<image v-if="view.remoteAvatar" class="cover-avatar-image" :src="view.remoteAvatar" mode="aspectFill" />
-				<text v-else class="cover-avatar-text" :style="{ color: colors.accent }">{{ avatarInitial }}</text>
+		<view v-if="showRingingCover" class="incoming-cover" :style="coverStyle">
+			<view v-if="previewActive" class="preview-body">
+				<text class="preview-name" :style="{ color: colors.text }">{{ remoteLabel }}</text>
+				<text class="preview-hint" :style="{ color: colors.muted }">{{ hintText }}</text>
 			</view>
-			<text class="cover-name" :style="{ color: colors.text }">{{ remoteLabel }}</text>
-			<text class="cover-hint" :style="{ color: colors.muted }">{{ hintText }}</text>
+			<view v-else class="cover-main">
+				<view class="cover-avatar" :style="{ backgroundColor: colors.placeholder }">
+					<image v-if="view.remoteAvatar" class="cover-avatar-image" :src="view.remoteAvatar" mode="aspectFill" />
+					<text v-else class="cover-avatar-text" :style="{ color: colors.accent }">{{ avatarInitial }}</text>
+				</view>
+				<text class="cover-name" :style="{ color: colors.text }">{{ remoteLabel }}</text>
+				<text class="cover-hint" :style="{ color: colors.muted }">{{ hintText }}</text>
+			</view>
 
 			<view v-if="!waiting" class="cover-actions" :style="{ paddingBottom: actionsPadding + 'px' }">
 				<view v-if="isIncoming" class="action-btn" :style="{ backgroundColor: colors.danger }" @click="refuse">
@@ -65,6 +88,12 @@
 				</view>
 			</view>
 		</view>
+
+		<!-- 相对全屏舞台定位，不随遮罩里的昵称和提示文字居中偏移。 -->
+		<view v-if="showWaitingRemotePreview" class="preview-remote" :style="{ backgroundColor: colors.placeholder }">
+			<image v-if="view.remoteAvatar" class="preview-remote-image" :src="view.remoteAvatar" mode="aspectFill" />
+			<text v-else class="preview-remote-text" :style="{ color: colors.accent }">{{ avatarInitial }}</text>
+		</view>
 	</view>
 </template>
 
@@ -72,8 +101,16 @@
 // 显式注册而不靠 easycom：easycom 对 uni_modules 下 `.nvue` 的自动扫描在部分
 // HBuilderX 版本 / 编译缓存下会漏（表现为 Failed to resolve component），
 // 这类问题在真机上排查成本很高，直接 import 最省事。
-import AgoraCallOneToOne from '@/uni_modules/agora-rtc/components/agora-call-one-to-one/agora-call-one-to-one.nvue'
-import AgoraCallGroup from '@/uni_modules/agora-rtc/components/agora-call-group/agora-call-group.nvue'
+import AgoraCallOneToOne from '../agora-call-one-to-one/agora-call-one-to-one.nvue'
+import AgoraCallGroup from '../agora-call-group/agora-call-group.nvue'
+import * as rtc from '../../../em-agora-rtc-uts/index.js'
+
+/**
+ * 呼出等待态本地预览的 owner。
+ * 与 CallKit 会话的 owner 隔离：预览只 initialize + startPreview，不 join；
+ * 接听后若 App ID 一致，会话 initialize 直接接管同一引擎，摄像头不中断。
+ */
+const PREVIEW_OWNER = 'em-call-stage-preview'
 
 /**
  * 铃音统一由本组件播，不交给 agora 组件，原因是：
@@ -82,8 +119,8 @@ import AgoraCallGroup from '@/uni_modules/agora-rtc/components/agora-call-group/
  * 自己播之后单聊/群聊、呼出/呼入四套场景行为一致。
  */
 const RINGTONES = {
-	incoming: '/uni_modules/agora-rtc/static/ringtones/incoming.mp3',
-	outgoing: '/uni_modules/agora-rtc/static/ringtones/outgoing.mp3'
+	incoming: '/uni_modules/em-callkit-app/static/ringtones/incoming.mp3',
+	outgoing: '/uni_modules/em-callkit-app/static/ringtones/outgoing.mp3'
 }
 
 /**
@@ -125,7 +162,7 @@ export default {
 			type: Object,
 			required: true
 		},
-		/** 透传给 agora-rtc 的主题，见插件 ui.d.ts 的 AgoraCallTheme */
+		/** 透传给通话组件的主题，见本插件 src/ui/ui.d.ts 的 AgoraCallTheme */
 		theme: {
 			type: Object,
 			default: () => ({})
@@ -160,7 +197,18 @@ export default {
 			// 延迟起播的定时器，短窗口（群聊主叫）会被直接取消
 			ringtoneTimer: null,
 			audioQueue: { running: false, pending: null, lastQueuedId: -1 },
-			videoQueue: { running: false, pending: null, lastQueuedId: -1 }
+			videoQueue: { running: false, pending: null, lastQueuedId: -1 },
+			// 主叫呼出等待态：独立 owner 的本地摄像头预览（只 startPreview，不 join）
+			previewActive: false,
+			previewStarting: false,
+			previewAppId: '',
+			previewReleasing: false,
+			previewHandoffPending: false,
+			previewEngineReady: false,
+			previewStartPromise: null,
+			previewStopPromise: null,
+			previewBindTimer: null,
+			previewRebindTimer: null
 		}
 	},
 	computed: {
@@ -176,6 +224,27 @@ export default {
 		},
 		ringingVisible() {
 			return Boolean(this.view.visible && this.view.ringing)
+		},
+		showRingingCover() {
+			return this.ringingVisible && (this.view.groupMode || !this.mediaReady)
+		},
+		showWaitingRemotePreview() {
+			return this.showRingingCover && this.previewWanted && this.previewActive
+		},
+		/**
+		 * 主叫拨出、还没接听，且已经拿到 appId（桥接层用 SDK 的 getRTCTokenInfo 自动解析）
+		 * 时展示本地摄像头预览。被叫接听前不采集摄像头，与原生 EaseCallKit 行为一致。
+		 */
+		previewWanted() {
+			return Boolean(
+				this.view.visible &&
+				this.view.ringing &&
+				!this.view.shouldJoin &&
+				!this.view.groupMode &&
+				!this.isIncoming &&
+				this.view.mediaType === 'video' &&
+				this.view.appId
+			)
 		},
 		/**
 		 * 当前该响哪种铃，'' 表示静音。
@@ -238,7 +307,13 @@ export default {
 			if (this.isIncoming) {
 				return this.callerHint ? `${this.callerHint} 邀请你${type}通话` : `邀请你${type}通话`
 			}
-			return `正在呼叫${type}通话…`
+			return '正在等待对方接受邀请…'
+		},
+		/** 单聊呼叫页文案：来电展示邀请，呼出在 RTC 入房前展示等待，入房后展示接通。 */
+		callingText() {
+			const type = this.view.mediaType === 'video' ? '视频' : '语音'
+			if (this.isIncoming) return this.waiting ? '正在接通…' : `邀请你${type}通话`
+			return this.view.shouldJoin ? '正在接通…' : '正在等待对方接受邀请…'
 		},
 		colors() {
 			const theme = this.theme || {}
@@ -255,7 +330,29 @@ export default {
 			return { backgroundColor: this.colors.background }
 		},
 		coverStyle() {
-			return { backgroundColor: this.colors.background }
+			// 本地预览铺在遮罩下时遮罩必须透明，否则画面被整块背景挡住
+			return { backgroundColor: this.previewActive ? 'transparent' : this.colors.background }
+		},
+		previewVideoStyle() {
+			// UTS 原生组件不识别外部 class 与百分比尺寸，必须给 px 实值；
+			// 否则按默认尺寸渲染在左上角（真机上表现为一个小窗）。
+			let width = 375
+			let height = 812
+			try {
+				const info = uni.getSystemInfoSync()
+				if (info && info.windowWidth > 0) width = info.windowWidth
+				if (info && info.windowHeight > 0) height = info.windowHeight
+			} catch (error) {
+				// 取不到系统信息时退回默认尺寸，至少保证铺满一屏
+			}
+			return {
+				position: 'absolute',
+				left: '0px',
+				top: '0px',
+				width: width + 'px',
+				height: height + 'px',
+				zIndex: 0
+			}
 		},
 		actionsPadding() {
 			// 与插件一致：iPhone 底部安全区
@@ -269,7 +366,16 @@ export default {
 	},
 	watch: {
 		'view.shouldJoin'(next) {
-			if (next) this.joinCall()
+			if (!next) return
+			if (!this.previewActive && !this.previewStarting) {
+				this.joinCall()
+				return
+			}
+			// 先交棒再入房：同 App ID 直接复用引擎，不同 App ID 需等销毁完成
+			this.previewHandoffPending = true
+			this.handoffPreview().then(() => {
+				if (this.view.visible && this.view.shouldJoin) this.joinCall()
+			})
 		},
 		'view.audioCommandId'() {
 			this.applyMediaCommands()
@@ -282,10 +388,20 @@ export default {
 		 * shouldJoin 先到、mediaReady 后到，这条 watch 负责补上入房。
 		 */
 		mediaReady(next) {
-			if (!next) this.resetCallComponent()
-			else if (this.view.visible && this.view.shouldJoin) this.joinCall()
+			if (!next) {
+				this.resetCallComponent()
+			} else {
+				// 拿到 appId/channel/uid 后插件呼叫页会自己绑定本地预览；
+				// 同一 UID 只能有一个原生窗口，先释放本组件的预览视图，避免抢 Canvas 黑屏。
+				if (this.previewActive && !this.view.shouldJoin) {
+					this.cancelPreviewBind()
+					this.unbindPreviewView()
+				}
+				if (!this.previewHandoffPending && this.view.visible && this.view.shouldJoin) this.joinCall()
+			}
 		},
 		'view.callId'() {
+			if (!this.previewHandoffPending) this.stopLocalPreview()
 			this.resetCallComponent()
 			if (this.view.visible && this.view.shouldJoin) this.joinCall()
 		},
@@ -308,6 +424,7 @@ export default {
 		'view.visible'(next) {
 			if (!next) {
 				this.accepting = false
+				this.stopLocalPreview()
 				this.resetCallComponent()
 			}
 		},
@@ -323,6 +440,11 @@ export default {
 		/** 铃音只跟着 wantedRingtone 走，其余状态变化不重复触发播放 */
 		wantedRingtone(next) {
 			this.syncRingtone(next)
+		},
+		/** 呼出等待态开关；接听/取消时由这里统一启动或释放本地预览 */
+		previewWanted(next) {
+			if (next) this.startLocalPreview()
+			else if (!this.previewHandoffPending) this.stopLocalPreview()
 		}
 	},
 	created() {
@@ -332,6 +454,7 @@ export default {
 		if (this.view.visible && this.view.shouldJoin) this.joinCall()
 		// 页面可能在振铃中途才渲染出来，这里补一次，不依赖 watch 首次触发
 		if (this.wantedRingtone) this.syncRingtone(this.wantedRingtone)
+		if (this.previewWanted) this.startLocalPreview()
 	},
 	updated() {
 		if (this.stageDisposed || !this.view.visible || !this.mediaReady) return
@@ -349,6 +472,254 @@ export default {
 		this.disposeStage()
 	},
 	methods: {
+		/** 主叫呼出等待：独立 owner 开本地预览，不 join 频道。 */
+		async startLocalPreview() {
+			if (this.stageDisposed || this.previewActive || this.previewStarting || this.previewHandoffPending) return
+			if (!this.previewWanted) return
+			const appId = String(this.view.appId || '')
+			if (!appId) return
+			this.previewStarting = true
+			try {
+				// 上一通刚结束、引擎还在销毁时先等它完成，避免销毁把新预览一起带掉
+				if (this.previewStopPromise) {
+					try {
+						await this.previewStopPromise
+					} catch (error) {
+						// 销毁失败不阻塞新预览
+					}
+				}
+				if (this.stageDisposed || this.previewHandoffPending || !this.previewWanted) {
+					this.previewStarting = false
+					return
+				}
+				this.previewAppId = appId
+				const job = this.runLocalPreview(appId)
+				this.previewStartPromise = job
+				job.finally(() => {
+					if (this.previewStartPromise === job) this.previewStartPromise = null
+				})
+			} catch (error) {
+				this.previewStarting = false
+			}
+		},
+		/** 预览是否已被取消：页面销毁、正在交棒、或等待态已结束。 */
+		isPreviewCancelled() {
+			return this.stageDisposed || this.previewHandoffPending || !this.previewWanted
+		},
+		async runLocalPreview(appId) {
+			try {
+				console.log('[em-call-stage] 屏幕参数', JSON.stringify(uni.getSystemInfoSync()))
+			} catch (error) {
+				// 仅诊断用，取不到不影响预览
+			}
+			try {
+				const granted = await rtc.requestPermissions({ audio: false, video: true })
+				// 权限弹窗期间用户可能已取消/接听，此时不要再点亮摄像头
+				if (this.isPreviewCancelled()) return
+				if (!granted) throw new Error('摄像头权限未授权')
+				await rtc.initialize(appId, PREVIEW_OWNER)
+				this.previewEngineReady = true
+				if (this.isPreviewCancelled()) {
+					await this.releasePreviewEngine()
+					return
+				}
+				await rtc.enableLocalVideo(true, PREVIEW_OWNER)
+				if (this.isPreviewCancelled()) {
+					await this.releasePreviewEngine()
+					return
+				}
+				await rtc.startPreview(PREVIEW_OWNER)
+				// 启动期间可能已接听/取消，直接释放，不进入预览态
+				if (this.isPreviewCancelled()) {
+					await this.releasePreviewEngine()
+					return
+				}
+				this.previewActive = true
+				this.$nextTick(() => this.bindPreviewView())
+			} catch (error) {
+				await this.releasePreviewEngine()
+				this.previewAppId = ''
+				// 预览失败不能静默：否则界面只剩遮罩，排查时无从下手
+				console.warn('[em-call-stage] 本地预览启动失败', error)
+				this.emitRtcReport('localPreviewFailed', { message: String((error && error.message) || error) })
+			} finally {
+				this.previewStarting = false
+			}
+		},
+		/** 释放预览引擎；引擎已交棒给通话会话时不匹配 owner，不会误伤 */
+		async releasePreviewEngine() {
+			if (!this.previewEngineReady) return
+			this.previewEngineReady = false
+			try {
+				if (rtc.isEngineOwner(PREVIEW_OWNER)) {
+					await rtc.stopPreview(PREVIEW_OWNER)
+					await rtc.destroy(PREVIEW_OWNER)
+				}
+			} catch (error) {
+				// 权限/初始化未完成或已被接管，静默降级
+			}
+		},
+		async stopLocalPreview() {
+			const wasActive = this.previewActive || this.previewStarting
+			this.previewActive = false
+			this.previewStarting = false
+			this.cancelPreviewBind()
+			this.unbindPreviewView()
+			if (!wasActive || this.previewHandoffPending) return
+			const job = this.releasePreviewEngine().then(() => {
+				this.previewAppId = ''
+			})
+			this.previewStopPromise = job
+			job.finally(() => {
+				if (this.previewStopPromise === job) this.previewStopPromise = null
+			})
+			await job
+		},
+		/**
+		 * 接听时把引擎交给 CallKit 会话：
+		 * - App ID 一致：只解绑预览视图，会话 initialize 接管同一引擎，摄像头不中断；
+		 * - App ID 不一致：必须先 stopPreview + destroy，否则会话 initialize 会报「App ID 已变更」。
+		 */
+		async handoffPreview() {
+			if (this.previewStartPromise) {
+				try {
+					await this.previewStartPromise
+				} catch (error) {
+					// runLocalPreview 内部已降级
+				}
+			}
+			const previewAppId = this.previewAppId
+			const nextAppId = String(this.view.appId || '')
+			this.previewActive = false
+			this.previewStarting = false
+			this.cancelPreviewBind()
+			this.unbindPreviewView()
+			try {
+				if (previewAppId && nextAppId && previewAppId !== nextAppId) {
+					this.previewReleasing = true
+					await this.releasePreviewEngine()
+				} else {
+					// 同一引擎直接交给会话，避免 stopPreview 造成黑帧
+					this.previewEngineReady = false
+				}
+			} finally {
+				this.previewReleasing = false
+				this.previewHandoffPending = false
+				this.previewAppId = ''
+			}
+		},
+		bindPreviewView(attempt = 0) {
+			if (!this.previewActive || this.stageDisposed) return
+			const target = this.$refs.previewVideo
+			if (!target || typeof target.bindVideo !== 'function') {
+				if (attempt < 8) {
+					this.previewBindTimer = setTimeout(() => this.bindPreviewView(attempt + 1), 80)
+				}
+				return
+			}
+			try {
+				const raw = target.bindVideo(0)
+				// iOS nvue 调用原生方法成功时返回 undefined/null，不能直接 Number()，
+				// 否则会变成 NaN，把所有后续分支都跳过。
+				const result = typeof raw === 'number' ? raw : 0
+				console.log('[em-call-stage] 预览视图绑定结果', result, 'attempt', attempt)
+				// -1 表示包装组件里原生视图还没挂载，此时绑定被静默吞掉；
+				// 必须重试，否则界面会停在黑屏且日志里没有任何错误。
+				if (result < 0 && attempt < 12) {
+					this.previewBindTimer = setTimeout(() => this.bindPreviewView(attempt + 1), 120)
+				} else if (result === 0 && attempt === 0) {
+					// iOS 首次绑定可能早于 layout，视图尺寸还是 0；布局完成后补绑一次
+					this.previewRebindTimer = setTimeout(() => {
+						if (this.previewActive && !this.stageDisposed) this.bindPreviewView(1)
+					}, 500)
+				}
+			} catch (error) {
+				if (attempt < 8) {
+					this.previewBindTimer = setTimeout(() => this.bindPreviewView(attempt + 1), 120)
+				}
+			}
+		},
+		unbindPreviewView() {
+			const target = this.$refs.previewVideo
+			if (!target || typeof target.unbindVideo !== 'function') return
+			try {
+				target.unbindVideo()
+			} catch (error) {
+				// 视图尚未挂载，忽略
+			}
+		},
+		cancelPreviewBind() {
+			if (this.previewBindTimer) {
+				clearTimeout(this.previewBindTimer)
+				this.previewBindTimer = null
+			}
+			if (this.previewRebindTimer) {
+				clearTimeout(this.previewRebindTimer)
+				this.previewRebindTimer = null
+			}
+		},
+		handlePreviewBindError(event) {
+			// iOS 原生侧用 UTSJSONObject.toMap() 回传；不同 nvue 版本可能放在
+			// detail、第二个参数或字符串里，这里统一收敛成普通对象再读 code。
+			const candidates = []
+			if (arguments.length > 1 && arguments[1] != null) candidates.push(arguments[1])
+			if (event && event.detail != null) candidates.push(event.detail)
+			candidates.push(event)
+			let code = NaN
+			let uid = 0
+			let operation = ''
+			for (let i = 0; i < candidates.length; i++) {
+				let value = candidates[i]
+				if (value == null) continue
+				if (typeof value === 'string') {
+					try {
+						value = JSON.parse(value)
+					} catch (error) {
+						continue
+					}
+				}
+				const read = (key) => {
+					// UTSJSONObject 也可能带 get 方法，get 读不到时必须回退到属性访问。
+					if (value && typeof value.get === 'function') {
+						const viaGet = value.get(key)
+						if (viaGet !== null && viaGet !== undefined) return viaGet
+					}
+					return value ? value[key] : undefined
+				}
+				const next = Number(read('code'))
+				if (!Number.isFinite(next)) continue
+				code = next
+				const nextUid = Number(read('uid'))
+				uid = Number.isFinite(nextUid) ? nextUid : 0
+				operation = read('operation') === 'unbindVideo' ? 'unbindVideo' : 'bindVideo'
+				break
+			}
+			if (!Number.isFinite(code)) {
+				const detail = event ? event.detail : null
+				console.warn('[em-call-stage] bind-error argCount', arguments.length)
+				console.warn('[em-call-stage] bind-error detailType', detail === null ? 'null' : typeof detail)
+				console.warn('[em-call-stage] bind-error detailString', String(detail))
+				try {
+					console.warn('[em-call-stage] bind-error detailKeys', JSON.stringify(detail && typeof detail.keys === 'function' ? Array.from(detail.keys()) : Object.keys(detail || {})))
+				} catch (error) {
+					console.warn('[em-call-stage] bind-error detailKeys fail', String(error))
+				}
+				try {
+					console.warn('[em-call-stage] bind-error detailJson', JSON.stringify(detail))
+				} catch (error) {
+					console.warn('[em-call-stage] bind-error detailJson fail', String(error))
+				}
+				return
+			}
+			// 原生视图布局完成后会重放一次绑定；引擎尚未创建或正在交接时（-1001）
+			// 属于预期中间态，由 bindPreviewView 的补绑兜底，不能当成真实失败上报。
+			if (code === -1001) {
+				console.log('[em-call-stage] 预览绑定中间态，等待补绑', code)
+				return
+			}
+			console.warn('[em-call-stage] 本地预览视图绑定失败', { code, uid, operation })
+			this.emitRtcReport('localPreviewBindError', { code, uid, operation })
+		},
 		resetMediaQueues() {
 			this.mediaEpoch += 1
 			this.audioQueue = { running: false, pending: null, lastQueuedId: -1 }
@@ -435,9 +806,15 @@ export default {
 		disposeStage() {
 			if (this.stageDisposed) return
 			this.stageDisposed = true
+			this.cancelPreviewBind()
+			this.previewActive = false
+			this.unbindPreviewView()
+			// 页面销毁时释放预览；若引擎已被通话会话接管，owner 不匹配不会误伤
+			this.releasePreviewEngine()
 			this.resetCallComponent()
 		},
 		joinCall() {
+			if (this.previewHandoffPending || this.previewReleasing) return
 			const epoch = this.mediaEpoch
 			this.$nextTick(() => {
 				if (this.stageDisposed || epoch !== this.mediaEpoch || !this.view.visible || !this.view.shouldJoin || this.joined || !this.mediaReady) return
@@ -591,6 +968,7 @@ export default {
 	right: 0;
 	top: 0;
 	bottom: 0;
+	z-index: 2;
 	align-items: center;
 	justify-content: center;
 	padding-left: 24px;
@@ -635,6 +1013,55 @@ export default {
 	text-align: center;
 }
 
+.cover-main {
+	align-items: center;
+}
+
+.preview-body {
+	align-items: center;
+	padding-left: 24px;
+	padding-right: 24px;
+}
+
+.preview-remote {
+	position: absolute;
+	/* 宿主页已避让状态栏；对齐 iOS 导航栏高度 44 + 间距 12。 */
+	top: 56px;
+	right: 12px;
+	width: 108px;
+	height: 192px;
+	border-radius: 12px;
+	align-items: center;
+	justify-content: center;
+	overflow: hidden;
+	z-index: 3;
+}
+
+.preview-remote-image {
+	width: 108px;
+	height: 192px;
+}
+
+.preview-remote-text {
+	font-size: 34px;
+	line-height: 40px;
+	text-align: center;
+}
+
+.preview-name {
+	margin-top: 10px;
+	font-size: 18px;
+	line-height: 24px;
+	text-align: center;
+}
+
+.preview-hint {
+	margin-top: 4px;
+	font-size: 13px;
+	line-height: 18px;
+	text-align: center;
+}
+
 .cover-actions {
 	position: absolute;
 	left: 0;
@@ -645,6 +1072,12 @@ export default {
 	padding-top: 40px;
 	padding-left: 26px;
 	padding-right: 26px;
+}
+
+.ringing-actions {
+	flex-direction: row;
+	align-items: center;
+	margin-top: 12px;
 }
 
 .action-btn {

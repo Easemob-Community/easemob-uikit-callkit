@@ -29,7 +29,7 @@ export interface AgoraRtcEventMap {
 }
 
 /**
- * `agora-rtc/rtc-call-session.js` 中 RtcCallSession 的最小结构契约。
+ * `RtcCallSession` 的最小结构契约。
  *
  * 由宿主在 App 内传入真实实例，插件源码不需要复制进 CallKit。
  */

@@ -46,6 +46,9 @@ interface NormalizedIncomingMessage {
 }
 
 const RTC_UID_MAX = 2147483647
+// 信令协议使用 Unix 毫秒；拒绝秒值、截断的 32 位值以及明显超前的时钟。
+const MIN_SIGNAL_TIMESTAMP = Date.UTC(2000, 0, 1)
+const MAX_SIGNAL_CLOCK_SKEW_MS = 60_000
 
 function assertChatClient(client: SDK5ChatClient): void {
   if (!client || typeof client !== 'object') {
@@ -69,36 +72,45 @@ function getCmdAction(message: Message): string {
   return typeof extAction === 'string' ? extAction : ''
 }
 
+function readSignalTimestamp(value: unknown, latest: number): number | undefined {
+  const timestamp = typeof value === 'string' && /^\d+$/.test(value) ? Number(value) : value
+  return typeof timestamp === 'number' && Number.isSafeInteger(timestamp) &&
+    timestamp >= MIN_SIGNAL_TIMESTAMP && timestamp <= latest ? timestamp : undefined
+}
+
 function normalizeIncomingMessage(message: Message): NormalizedIncomingMessage | null {
-  if (!message || typeof message !== 'object') return null
-  const base = {
-    ...message,
-    id: getMessageId(message),
-    ext: message.ext || {}
+  if (!message || (message.type !== 'text' && message.type !== 'cmd')) return null
+  const { type, timestamp, isOnline } = message
+  let ext = message.ext || {}
+  const cmdAction = type === 'cmd' ? getCmdAction(message) : undefined
+  const isCallSignal = type === 'text' ? ext.action === 'invite' : cmdAction === 'rtcCall'
+  let time: number | undefined
+
+  if (isCallSignal) {
+    const latest = Date.now() + MAX_SIGNAL_CLOCK_SKEW_MS
+    // 邀请的推送扩展以 JSON 传输，携带同一条信令的发送时间，可作为原始 ts 截断时的备份。
+    const push = ext.em_push_ext as { custom?: { action?: unknown; callId?: unknown; ts?: unknown } } | undefined
+    const pushInvite = type === 'text' && push?.custom?.action === 'invite' &&
+      typeof ext.callId === 'string' && ext.callId && push.custom.callId === ext.callId ? push.custom : undefined
+    const senderTime = readSignalTimestamp(ext.ts, latest) ?? readSignalTimestamp(pushInvite?.ts, latest)
+    const legacyTime = readSignalTimestamp((message as Message & { time?: unknown }).time, latest)
+    const sdkTime = readSignalTimestamp(timestamp, latest)
+    // SDK 5 在信封缺少时间时可能用收包时间填充 timestamp；只有在线信令可单独使用该字段。
+    if (isOnline !== true && senderTime === undefined && legacyTime === undefined) return null
+    time = Math.min(senderTime ?? Infinity, legacyTime ?? Infinity, sdkTime ?? Infinity)
+    if (!Number.isFinite(time)) return null
+    // Core 仍用 time 判过期、用 ext.ts 比较信令顺序。过期判断取最早的有效时间，
+    // 避免旧信令因 SDK 时间较新而复活；顺序判断则保留有效的发送时间。
+    ext = { ...ext, ts: senderTime ?? time }
   }
 
-  if (message.type === 'text') {
+  const base = { ...message, id: getMessageId(message), ext, ...(time === undefined ? {} : { time }) }
+  if (type === 'text') {
     const body = message.body as any
-    return {
-      kind: 'text',
-      message: {
-        ...base,
-        msg: body && !Array.isArray(body) && typeof body.content === 'string' ? body.content : ''
-      }
-    }
+    const msg = body && !Array.isArray(body) && typeof body.content === 'string' ? body.content : ''
+    return { kind: 'text', message: { ...base, msg } }
   }
-
-  if (message.type === 'cmd') {
-    return {
-      kind: 'cmd',
-      message: {
-        ...base,
-        action: getCmdAction(message)
-      }
-    }
-  }
-
-  return null
+  return { kind: 'cmd', message: { ...base, action: cmdAction } }
 }
 
 function normalizeChatType(chatType?: 'singleChat' | 'groupChat'): 'singleChat' | 'groupChat' {

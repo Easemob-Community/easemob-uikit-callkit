@@ -10,6 +10,12 @@
     "build:lib": "pnpm --filter @easemob-community/callkit-vue3 build",
     "build:core": "pnpm --filter @easemob-community/callkit-core build",
     "build:core:v5": "pnpm --filter @easemob-community/callkit-core-v5 build",
+    "build:vue3:v5": "pnpm --filter @easemob-community/callkit-vue3-v5 build",
+    "build:all:v5": "node scripts/build-v5.mjs",
+    "build:pack:v5": "node scripts/build-v5.mjs --pack",
+    "dev:vue3:v5": "pnpm --filter @easemob-community/callkit-vue3-v5 dev",
+    "typecheck:vue3:v5": "pnpm --filter @easemob-community/callkit-vue3-v5 typecheck",
+    "test:vue3:v5": "pnpm --filter @easemob-community/callkit-vue3-v5 test",
     "build:uniapp:app": "pnpm --filter @easemob-community/callkit-uniapp-app typecheck",
     "test:core:v5": "pnpm --filter @easemob-community/callkit-core-v5 test",
     "test:uniapp:app": "pnpm --filter @easemob-community/callkit-uniapp-app test",
@@ -22,7 +28,8 @@
     "typecheck": "vue-tsc --noEmit --skipLibCheck",
     "changeset": "changeset",
     "version-packages": "changeset version",
-    "release": "node scripts/publish.mjs"
+    "release": "node scripts/publish.mjs",
+    "release:v5": "node scripts/publish-v5.mjs"
   },
   "devDependencies": {
     "@changesets/cli": "^2.31.0",
@@ -63,7 +70,11 @@
   "packageManager": "pnpm@10.10.0",
   "pnpm": {
     "overrides": {
-      "@easemob-community/callkit-core": "workspace:*"
+      "@easemob-community/callkit-core": "workspace:*",
+      "@easemob-community/callkit-core-v5": "workspace:*"
+    },
+    "patchedDependencies": {
+      "easemob-websdk@5.2.0": "patches/easemob-websdk@5.2.0.patch"
     }
   }
 }

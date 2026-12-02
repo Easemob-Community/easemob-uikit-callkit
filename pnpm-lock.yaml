@@ -6,6 +6,12 @@ settings:
 
 overrides:
   '@easemob-community/callkit-core': workspace:*
+  '@easemob-community/callkit-core-v5': workspace:*
+
+patchedDependencies:
+  easemob-websdk@5.2.0:
+    hash: 5893bffd106891af20138dff52525acc96afbfc36780e90b19dae2a719a50ec9
+    path: patches/easemob-websdk@5.2.0.patch
 
 importers:
 
@@ -83,7 +89,7 @@ importers:
     dependencies:
       easemob-websdk:
         specifier: '>=5.0.0 <6.0.0'
-        version: 5.2.0
+        version: 5.2.0(patch_hash=5893bffd106891af20138dff52525acc96afbfc36780e90b19dae2a719a50ec9)
     devDependencies:
       typescript:
         specifier: ~5.8.3
@@ -103,7 +109,7 @@ importers:
     devDependencies:
       easemob-websdk:
         specifier: 5.2.0
-        version: 5.2.0
+        version: 5.2.0(patch_hash=5893bffd106891af20138dff52525acc96afbfc36780e90b19dae2a719a50ec9)
       typescript:
         specifier: ~5.8.3
         version: 5.8.3
@@ -126,6 +132,52 @@ importers:
       typescript:
         specifier: ~5.8.3
         version: 5.8.3
+
+  packages/callkit-uniappX-app:
+    dependencies:
+      '@easemob-community/callkit-core-v5':
+        specifier: workspace:*
+        version: link:../callkit-core-v5
+      easemob-websdk:
+        specifier: ^5.0.0
+        version: 5.2.0(patch_hash=5893bffd106891af20138dff52525acc96afbfc36780e90b19dae2a719a50ec9)
+
+  packages/callkit-v5-vue3:
+    dependencies:
+      '@easemob-community/callkit-core-v5':
+        specifier: workspace:*
+        version: link:../callkit-core-v5
+    devDependencies:
+      '@types/node':
+        specifier: ^24.3.0
+        version: 24.3.0
+      '@vitejs/plugin-vue':
+        specifier: ^6.0.1
+        version: 6.0.1(vite@7.1.3(@types/node@24.3.0)(terser@5.47.1)(yaml@2.9.0))(vue@3.5.20(typescript@5.8.3))
+      agora-rtc-sdk-ng:
+        specifier: ^4.24.2
+        version: 4.24.2
+      easemob-websdk:
+        specifier: 5.2.0
+        version: 5.2.0(patch_hash=5893bffd106891af20138dff52525acc96afbfc36780e90b19dae2a719a50ec9)
+      typescript:
+        specifier: ~5.8.3
+        version: 5.8.3
+      vite:
+        specifier: ^7.1.2
+        version: 7.1.3(@types/node@24.3.0)(terser@5.47.1)(yaml@2.9.0)
+      vite-plugin-dts:
+        specifier: ^4.5.4
+        version: 4.5.4(@types/node@24.3.0)(rollup@4.49.0)(typescript@5.8.3)(vite@7.1.3(@types/node@24.3.0)(terser@5.47.1)(yaml@2.9.0))
+      vitest:
+        specifier: ^4.1.5
+        version: 4.1.5(@types/node@24.3.0)(@vitest/coverage-v8@4.1.5)(vite@7.1.3(@types/node@24.3.0)(terser@5.47.1)(yaml@2.9.0))
+      vue:
+        specifier: ^3.5.18
+        version: 3.5.20(typescript@5.8.3)
+      vue-tsc:
+        specifier: ^3.0.5
+        version: 3.0.6(typescript@5.8.3)
 
   packages/callkit-vue3:
     dependencies:
@@ -169,9 +221,6 @@ importers:
 
   test:
     dependencies:
-      '@easemob-community/callkit-vue3':
-        specifier: file:../release/easemob-community-callkit-vue3-2.1.3.tgz
-        version: file:release/easemob-community-callkit-vue3-2.1.3.tgz(agora-rtc-sdk-ng@4.24.2)(easemob-websdk@4.16.0)(typescript@5.8.3)(vue@3.5.20(typescript@5.8.3))
       agora-rtc-sdk-ng:
         specifier: ^4.24.2
         version: 4.24.2
@@ -310,14 +359,6 @@ packages:
 
   '@dcloudio/types@3.4.32':
     resolution: {integrity: sha512-sjhbkjUKxoym8KLEnyeXxCsxvRlBc7Bd/kNSZZRLj+lewS384bDPtq/x5FZ4iG+NrnzDmg3+HyiwV5u5vu2reQ==}
-
-  '@easemob-community/callkit-vue3@file:release/easemob-community-callkit-vue3-2.1.3.tgz':
-    resolution: {integrity: sha512-xX8OsQVzKk3A+Bvn5YOfhx012onX1wFhVo3onZw7FSvsgXIH+C8OnF4f/NDX+itVNy7ryHhMUR6FDSjFRpSk9Q==, tarball: file:release/easemob-community-callkit-vue3-2.1.3.tgz}
-    version: 2.1.3
-    peerDependencies:
-      agora-rtc-sdk-ng: ^4.14.0
-      easemob-websdk: ^4.12.0
-      vue: ^3.4.0
 
   '@esbuild/aix-ppc64@0.25.9':
     resolution: {integrity: sha512-OaGtL73Jck6pBKjNIe24BnFE6agGl+6KxDtTfHhy1HmhthfKouEcOhqpSL64K4/0WCtbKFLOdzD/44cJ4k9opA==}
@@ -588,56 +629,67 @@ packages:
     resolution: {integrity: sha512-OVSQgEZDVLnTbMq5NBs6xkmz3AADByCWI4RdKSFNlDsYXdFtlxS59J+w+LippJe8KcmeSSM3ba+GlsM9+WwC1w==}
     cpu: [arm]
     os: [linux]
+    libc: [glibc]
 
   '@rollup/rollup-linux-arm-musleabihf@4.49.0':
     resolution: {integrity: sha512-ZnfSFA7fDUHNa4P3VwAcfaBLakCbYaxCk0jUnS3dTou9P95kwoOLAMlT3WmEJDBCSrOEFFV0Y1HXiwfLYJuLlA==}
     cpu: [arm]
     os: [linux]
+    libc: [musl]
 
   '@rollup/rollup-linux-arm64-gnu@4.49.0':
     resolution: {integrity: sha512-Z81u+gfrobVK2iV7GqZCBfEB1y6+I61AH466lNK+xy1jfqFLiQ9Qv716WUM5fxFrYxwC7ziVdZRU9qvGHkYIJg==}
     cpu: [arm64]
     os: [linux]
+    libc: [glibc]
 
   '@rollup/rollup-linux-arm64-musl@4.49.0':
     resolution: {integrity: sha512-zoAwS0KCXSnTp9NH/h9aamBAIve0DXeYpll85shf9NJ0URjSTzzS+Z9evmolN+ICfD3v8skKUPyk2PO0uGdFqg==}
     cpu: [arm64]
     os: [linux]
+    libc: [musl]
 
   '@rollup/rollup-linux-loongarch64-gnu@4.49.0':
     resolution: {integrity: sha512-2QyUyQQ1ZtwZGiq0nvODL+vLJBtciItC3/5cYN8ncDQcv5avrt2MbKt1XU/vFAJlLta5KujqyHdYtdag4YEjYQ==}
     cpu: [loong64]
     os: [linux]
+    libc: [glibc]
 
   '@rollup/rollup-linux-ppc64-gnu@4.49.0':
     resolution: {integrity: sha512-k9aEmOWt+mrMuD3skjVJSSxHckJp+SiFzFG+v8JLXbc/xi9hv2icSkR3U7uQzqy+/QbbYY7iNB9eDTwrELo14g==}
     cpu: [ppc64]
     os: [linux]
+    libc: [glibc]
 
   '@rollup/rollup-linux-riscv64-gnu@4.49.0':
     resolution: {integrity: sha512-rDKRFFIWJ/zJn6uk2IdYLc09Z7zkE5IFIOWqpuU0o6ZpHcdniAyWkwSUWE/Z25N/wNDmFHHMzin84qW7Wzkjsw==}
     cpu: [riscv64]
     os: [linux]
+    libc: [glibc]
 
   '@rollup/rollup-linux-riscv64-musl@4.49.0':
     resolution: {integrity: sha512-FkkhIY/hYFVnOzz1WeV3S9Bd1h0hda/gRqvZCMpHWDHdiIHn6pqsY3b5eSbvGccWHMQ1uUzgZTKS4oGpykf8Tw==}
     cpu: [riscv64]
     os: [linux]
+    libc: [musl]
 
   '@rollup/rollup-linux-s390x-gnu@4.49.0':
     resolution: {integrity: sha512-gRf5c+A7QiOG3UwLyOOtyJMD31JJhMjBvpfhAitPAoqZFcOeK3Kc1Veg1z/trmt+2P6F/biT02fU19GGTS529A==}
     cpu: [s390x]
     os: [linux]
+    libc: [glibc]
 
   '@rollup/rollup-linux-x64-gnu@4.49.0':
     resolution: {integrity: sha512-BR7+blScdLW1h/2hB/2oXM+dhTmpW3rQt1DeSiCP9mc2NMMkqVgjIN3DDsNpKmezffGC9R8XKVOLmBkRUcK/sA==}
     cpu: [x64]
     os: [linux]
+    libc: [glibc]
 
   '@rollup/rollup-linux-x64-musl@4.49.0':
     resolution: {integrity: sha512-hDMOAe+6nX3V5ei1I7Au3wcr9h3ktKzDvF2ne5ovX8RZiAHEtX1A5SNNk4zt1Qt77CmnbqT+upb/umzoPMWiPg==}
     cpu: [x64]
     os: [linux]
+    libc: [musl]
 
   '@rollup/rollup-win32-arm64-msvc@4.49.0':
     resolution: {integrity: sha512-wkNRzfiIGaElC9kXUT+HLx17z7D0jl+9tGYRKwd8r7cUqTL7GYAvgUY++U2hK6Ar7z5Z6IRRoWC8kQxpmM7TDA==}
@@ -1797,9 +1849,9 @@ packages:
     resolution: {integrity: sha512-2AvhNX3mb8zd6Zy7INTtSpl1F15HW6Wnqj0srWlkKLcpYl/gMIMJiyuGq2KeI2YFxUPjdlB+3Lc10seMLtL4cA==}
     engines: {node: '>= 14.6'}
     hasBin: true
+
   zod@3.25.76:
     resolution: {integrity: sha512-gzUt/qt81nXsFGKIFcC3YnfEAx5NkunCfnDlvuBSSFS02bcXu4Lmea0AFIUwbLWxWPx3d9p8S5QoaujKcNQxcQ==}
-
 
 snapshots:
 
@@ -1999,18 +2051,6 @@ snapshots:
       prettier: 2.8.8
 
   '@dcloudio/types@3.4.32': {}
-
-  '@easemob-community/callkit-vue3@file:release/easemob-community-callkit-vue3-2.1.3.tgz(agora-rtc-sdk-ng@4.24.2)(easemob-websdk@4.16.0)(typescript@5.8.3)(vue@3.5.20(typescript@5.8.3))':
-    dependencies:
-      '@easemob-community/callkit-core': link:packages/callkit-core
-      agora-rtc-sdk-ng: 4.24.2
-      dexie: 4.4.4
-      easemob-websdk: 4.16.0
-      pinia: 2.3.1(typescript@5.8.3)(vue@3.5.20(typescript@5.8.3))
-      vue: 3.5.20(typescript@5.8.3)
-    transitivePeerDependencies:
-      - '@vue/composition-api'
-      - typescript
 
   '@esbuild/aix-ppc64@0.25.9':
     optional: true
@@ -2660,7 +2700,7 @@ snapshots:
 
   easemob-websdk@4.16.0: {}
 
-  easemob-websdk@5.2.0:
+  easemob-websdk@5.2.0(patch_hash=5893bffd106891af20138dff52525acc96afbfc36780e90b19dae2a719a50ec9):
     dependencies:
       zod: 3.25.76
 
@@ -3324,7 +3364,7 @@ snapshots:
       magic-string: 0.30.21
       obug: 2.1.1
       pathe: 2.0.3
-      picomatch: 4.0.3
+      picomatch: 4.0.4
       std-env: 4.1.0
       tinybench: 2.9.0
       tinyexec: 1.1.2

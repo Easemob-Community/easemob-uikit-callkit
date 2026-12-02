@@ -84,6 +84,17 @@ const invitedEvent = (isCaller = true): CallKitEvent =>
     }
   }) as unknown as CallKitEvent
 
+/** 只有一对一视频才需要拨出即预览，appId 自动解析也仅在这条路径触发 */
+const videoInvitedEvent = (callId = 'call_1'): CallKitEvent =>
+  ({
+    type: 'singleCallInvited',
+    payload: {
+      ...(invitedEvent(true) as { payload: Record<string, unknown> }).payload,
+      callId,
+      callType: CALL_TYPE.VIDEO_1V1
+    }
+  }) as unknown as CallKitEvent
+
 describe('createCallUiBridge', () => {
   it('incomingCall → 直接得到可渲染的组件 props', () => {
     const { core } = createFakeCore()
@@ -452,6 +463,86 @@ describe('createCallUiBridge', () => {
     expect(view.uid).toBe(0)
     expect(view.appId).toBe('')
     expect(view.shouldJoin).toBe(false)
+  })
+
+  it('主叫 singleCallInvited 在配置 defaultRtcAppId 时提前写入 appId，供本地预览使用', () => {
+    const { core } = createFakeCore()
+    const bridge = createCallUiBridge({ core, defaultRtcAppId: 'app_default' })
+
+    bridge.handleEvent(invitedEvent(true))
+
+    const view = bridge.getView()
+    expect(view.appId).toBe('app_default')
+    // 仍缺 uid/token，不能入房
+    expect(view.uid).toBe(0)
+    expect(view.shouldJoin).toBe(false)
+  })
+
+  it('主叫未配置 defaultRtcAppId 时，自动解析 appId 并在完成后写入', async () => {
+    const { core } = createFakeCore()
+    const resolveRtcAppId = vi.fn(async () => 'app_auto')
+    const bridge = createCallUiBridge({ core, resolveRtcAppId })
+
+    bridge.handleEvent(videoInvitedEvent())
+    // 异步解析尚未返回，先保持空值，避免组件用空 appId 初始化引擎
+    expect(bridge.getView().appId).toBe('')
+
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(bridge.getView().appId).toBe('app_auto')
+    expect(resolveRtcAppId).toHaveBeenCalledTimes(1)
+
+    // 下一通直接用缓存，不再重复请求
+    bridge.reset()
+    bridge.handleEvent(videoInvitedEvent('call_2'))
+    expect(bridge.getView().appId).toBe('app_auto')
+    expect(resolveRtcAppId).toHaveBeenCalledTimes(1)
+  })
+
+  it('配置 defaultRtcAppId 时不再调用自动解析', () => {
+    const { core } = createFakeCore()
+    const resolveRtcAppId = vi.fn(async () => 'app_auto')
+    const bridge = createCallUiBridge({ core, defaultRtcAppId: 'app_default', resolveRtcAppId })
+
+    bridge.handleEvent(videoInvitedEvent())
+
+    expect(bridge.getView().appId).toBe('app_default')
+    expect(resolveRtcAppId).not.toHaveBeenCalled()
+  })
+
+  it('自动解析结果返回时通话已结束，不会写入旧快照', async () => {
+    const { core } = createFakeCore()
+    const gate = deferred<string>()
+    const bridge = createCallUiBridge({ core, resolveRtcAppId: () => gate.promise })
+
+    bridge.handleEvent(videoInvitedEvent())
+    bridge.reset()
+    gate.resolve('app_auto')
+
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(bridge.getView().appId).toBe('')
+  })
+
+  it('invalidateRtcAppId 会丢弃旧账号的在途结果，并在下一通重新解析', async () => {
+    const { core } = createFakeCore()
+    const gate = deferred<string>()
+    const resolveRtcAppId = vi
+      .fn()
+      .mockImplementationOnce(() => gate.promise)
+      .mockImplementation(async () => 'app_new')
+    const bridge = createCallUiBridge({ core, resolveRtcAppId })
+
+    bridge.handleEvent(videoInvitedEvent())
+    bridge.invalidateRtcAppId()
+    gate.resolve('app_old')
+
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(bridge.getView().appId).toBe('')
+
+    // 换账号后重新解析，拿到新项目的 appId
+    bridge.reset()
+    bridge.handleEvent(videoInvitedEvent())
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(bridge.getView().appId).toBe('app_new')
   })
 
   it('主叫未获取到被叫昵称时，remoteName 兜底为被叫用户 ID', () => {

@@ -19,7 +19,16 @@ function loadOptions(relative: string, globals: Record<string, unknown> = {}): a
     .replace(/export const /g, 'const ')
     .replace('export default', 'return')
   return runInNewContext(`(function () { ${executable}\n})()`, {
-    AgoraCallOneToOne: {}, AgoraCallGroup: {}, AgoraCallIcon: {}, EmCallStage: {},
+    AgoraCallOneToOne: {}, AgoraCallGroup: {}, AgoraCallIcon: {}, EmCallStage: {}, EmCallVideoView: {},
+    rtc: {
+      requestPermissions: async () => true,
+      initialize: async () => {},
+      enableLocalVideo: async () => {},
+      startPreview: async () => {},
+      stopPreview: async () => {},
+      destroy: async () => {},
+      isEngineOwner: () => true
+    },
     console, setTimeout, clearTimeout, setInterval, clearInterval, ...globals
   }, { filename: path.pathname })
 }
@@ -84,6 +93,31 @@ function mediaCore() {
 }
 
 afterEach(() => vi.unstubAllGlobals())
+
+describe('one-to-one outgoing waiting preview', () => {
+  const waitingView = { ...defaultView(), callDirection: 'outgoing', ringing: true, shouldJoin: false, uid: 0 }
+
+  it('shows the remote placeholder only for the active local preview and hides it at RTC handoff', () => {
+    const vm = instance(stage, { view: waitingView })
+    expect(vm.showRingingCover).toBe(true)
+    expect(vm.showWaitingRemotePreview).toBe(false)
+    vm.previewActive = true
+    expect(vm.showWaitingRemotePreview).toBe(true)
+
+    vm.view = { ...waitingView, shouldJoin: true, uid: 1, ringing: false }
+    expect(vm.showRingingCover).toBe(false)
+    expect(vm.showWaitingRemotePreview).toBe(false)
+  })
+
+  it.each([
+    { groupMode: true }, { mediaType: 'audio' }, { callDirection: 'incoming' },
+    { visible: false }, { ringing: false }, { shouldJoin: true }, { uid: 1 }, { appId: '' }
+  ])('does not show a stale waiting preview for %j', (override) => {
+    const vm = instance(stage, { view: { ...waitingView, ...override } })
+    vm.previewActive = true
+    expect(vm.showWaitingRemotePreview).toBe(false)
+  })
+})
 
 describe('executable nvue media queues', () => {
   it('runs audio/video concurrently and tags receipts even when native events lack IDs', async () => {
@@ -276,7 +310,7 @@ function previewHarness(componentPath: string, uni: Record<string, unknown>) {
   const session = { engineReady: true, state: 'idle', onStateChange: vi.fn(), on: vi.fn(),
     stopPreview: vi.fn(async () => {}), startPreview: vi.fn(async () => {}), dispose: vi.fn(async () => {}),
     join: vi.fn(async (_options: any) => {}), muteLocalAudio: vi.fn(async (_muted: boolean) => {}), enableLocalVideo: vi.fn(async (_enabled: boolean) => {}) }
-  const mixin = loadOptions('../../../../uni_modules/agora-rtc/mixins/call-component.js', {
+  const mixin = loadOptions('../../../../uni_modules/em-callkit-app/mixins/call-ui.js', {
     uni, RtcCallSession: class { constructor() { return session } },
     CALL_STATE: { IDLE: 'idle', READY: 'ready', JOINED: 'joined' }, RTC_EVENT: {}, RTC_CONNECTION_STATE: {},
     RTC_ERROR_CATEGORY: { CANCELLED: 'cancelled' }, rtcLogger: { error: vi.fn() }
@@ -290,8 +324,8 @@ function previewHarness(componentPath: string, uni: Record<string, unknown>) {
 }
 
 const previewComponents = [
-  '../../../../uni_modules/agora-rtc/components/agora-call-one-to-one/agora-call-one-to-one.nvue',
-  '../../../../uni_modules/agora-rtc/components/agora-call-group/agora-call-group.nvue'
+  '../../../../uni_modules/em-callkit-app/components/agora-call-one-to-one/agora-call-one-to-one.nvue',
+  '../../../../uni_modules/em-callkit-app/components/agora-call-group/agora-call-group.nvue'
 ]
 
 describe('shared component App preview lifecycle', () => {
