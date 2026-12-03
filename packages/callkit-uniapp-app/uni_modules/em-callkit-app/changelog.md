@@ -1,0 +1,13 @@
+# 更新日志
+
+## 1.0.0 (2026-12-03)
+
+首个发布版本。
+
+- 支持一对一、群聊语音与视频通话：主叫、被叫、接听、拒接、取消、挂断、超时与忙线
+- 基于 `easemob-websdk` 5.x 与 `@easemob-community/callkit-core-v5` 0.1.x，信令逻辑与平台无关
+- 配套 `em-agora-rtc-uts` 1.0.1，导入插件时由 HBuilderX 自动安装
+- `@easemob-community/callkit-core-v5` 与 `easemob-websdk` 为宿主 npm 依赖，需在项目根目录安装
+- 内置默认通话 UI：呼叫等待、通话中、最小化窗口、邀请通知与来电铃声
+- 支持本地预览、前后台切换恢复预览、静音、扬声器/听筒切换与切换摄像头
+- 需要 HBuilderX 自定义基座或正式安装包，不支持 H5、小程序和 HarmonyOS NEXT

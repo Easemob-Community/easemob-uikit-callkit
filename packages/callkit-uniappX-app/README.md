@@ -8,7 +8,7 @@
 
 | 项目 | 当前配置 |
 |---|---|
-| CallKit 插件 | `em-callkit-app-x` 0.2.0 |
+| CallKit 插件 | `em-callkit-app-x` 1.0.0 |
 | RTC 插件 | `em-agora-rtc-uts-x` 1.1.0 |
 | IM SDK | `easemob-websdk` 5.x |
 | Core | `@easemob-community/callkit-core-v5` 0.1.x |
@@ -50,13 +50,13 @@
 npm install
 ```
 
-新业务工程需要安装：
+新业务工程需要在项目根目录安装 npm 依赖（HBuilderX 只自动安装 uni_modules 依赖，不会安装 npm 包）：
 
 ```bash
-npm install easemob-websdk@^5 @easemob-community/callkit-core-v5
+npm install "easemob-websdk@^5" "@easemob-community/callkit-core-v5@^0.1.0"
 ```
 
-从插件市场导入 `em-callkit-app-x` 后，检查 `uni_modules.dependencies` 是否自动得到 `em-agora-rtc-uts-x`。uni_modules 不会安装 npm peerDependencies。
+从插件市场导入 `em-callkit-app-x` 后，检查 `uni_modules.dependencies` 是否自动得到 `em-agora-rtc-uts-x`，并确认 `node_modules` 中存在 `@easemob-community/callkit-core-v5`。
 
 标准 HBuilderX 基座没有 Agora 原生模块。必须使用自定义调试基座或正式 App 包，并在 RTC 插件更新后重新制作基座。
 
@@ -283,7 +283,7 @@ pnpm build:plugins
 
 1. 创建空白 UniApp X 工程并导入市场版 `em-callkit-app-x`。
 2. 确认只自动下载 `em-agora-rtc-uts-x`。
-3. 安装 npm peerDependencies 并注册 `.uvue` 通话页。
+3. 安装 `easemob-websdk` 并注册 `.uvue` 通话页。
 4. 制作自定义基座，分别验证标准模式和 Vapor。
 5. 跑通一对一与群通话核心流程。
 
