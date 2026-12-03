@@ -113,6 +113,30 @@ describe('WebRtcAdapter', () => {
     await expect(first).rejects.toBeInstanceOf(CallKitRtcCancelledError)
   })
 
+  it('旧频道 UID 异步解析完成后不再上报，也不污染新通话映射', async () => {
+    let resolveOld!: (value: string) => void
+    const resolveUserId = vi.fn((uid: string | number) => {
+      if (uid === 9) return new Promise<string>((resolve) => { resolveOld = resolve })
+      return `user_${uid}`
+    })
+    const adapter = new WebRtcAdapter({ service: service as any, onReport: (r) => reports.push(r), resolveUserId })
+    const handlers = service.setEventHandlers.mock.calls[0][0]
+
+    await adapter.joinChannel({ channel: 'old', token: 't1', uid: 1 })
+    handlers.onUserJoined({ uid: 9 })
+    await adapter.joinChannel({ channel: 'new', token: 't2', uid: 2 })
+    resolveOld('old_user')
+    await Promise.resolve()
+    await Promise.resolve()
+
+    expect(reports.some((r) => r.type === 'userJoined' && r.payload.userId === 'old_user')).toBe(false)
+
+    handlers.onUserJoined({ uid: 10 })
+    await Promise.resolve()
+    await Promise.resolve()
+    expect(reports.some((r) => r.type === 'userJoined' && r.payload.userId === 'user_10')).toBe(true)
+  })
+
   it('setAudioEnabled 实际状态与目标不一致时抛错（供 core 回滚）', async () => {
     const adapter = createAdapter()
     await adapter.joinChannel({ channel: 'c1', token: 't1', uid: 123 })

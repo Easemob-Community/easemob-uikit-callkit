@@ -217,6 +217,39 @@ describe('createUniappAppCallKit — rtcOwnership', () => {
     await callkit.dispose()
   })
 
+  it('活动通话销毁时先由 Core 完成 leave，再释放自有 RTC adapter', async () => {
+    const { client, handlers } = createMockClient()
+    const order: string[] = []
+    let releaseLeave!: () => void
+    const leavePending = new Promise<void>((resolve) => { releaseLeave = resolve })
+    const session = {
+      onStateChange: vi.fn(), on: vi.fn(), cancelPendingOperations: vi.fn(),
+      join: vi.fn(async () => { order.push('join'); return { uid: 789 } }),
+      leave: vi.fn(async () => { order.push('leave'); await leavePending }),
+      dispose: vi.fn(async () => { order.push('dispose') }),
+      enableLocalAudio: vi.fn(async () => {}), muteLocalAudio: vi.fn(async () => {}),
+      enableLocalVideo: vi.fn(async () => {}), muteLocalVideo: vi.fn(async () => {}), startPreview: vi.fn(async () => {})
+    }
+    const callkit = createUniappAppCallKit({ client: client as any, createRtcSession: () => session as any })
+    await callkit.core.inviteCall({ calleeUserId: 'user_b', callType: CALL_TYPE.VIDEO_1V1 })
+    await Array.from(handlers.values())[0].onMessage({
+      type: 'cmd', from: 'user_b', to: 'user_local', body: { action: 'rtcCall' },
+      ext: {
+        action: 'answerCall', callId: callkit.core.getCurrentCallId(), callerDevId: 'dev_me',
+        calleeDevId: 'dev_b', result: 'accept', ts: Date.now(), msgType: 'rtcCallWithAgora'
+      }
+    })
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(session.join).toHaveBeenCalledTimes(1)
+
+    const disposing = callkit.dispose()
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(order).toEqual(['join', 'leave'])
+    releaseLeave()
+    await disposing
+    expect(order).toEqual(['join', 'leave', 'dispose'])
+  })
+
   it('dispose 会摘掉 IM handler 并销毁桥接', async () => {
     const { client } = createMockClient()
     const callkit = createUniappAppCallKit({ client: client as any, rtcOwnership: 'component' })

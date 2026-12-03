@@ -42,12 +42,32 @@ const props = defineProps<ProviderConfig>()
 const chatClientStore = useChatClientStore()
 const callKitCore = useCallKitCore()
 
+let instance: CallKitV5Instance | null = null
+let rtcService: WebRtcService | null = null
+let initializing = false
+let lifecycleGeneration = 0
+let providerMounted = false
+let unsubscribeRingtone: (() => void) | null = null
+let ringtoneListenersBound = false
+
 watch(
   () => props.chatClient,
   async (client) => {
+    const generation = ++lifecycleGeneration
     if (client) {
       logger.info('CallKit Provider 接收到环信客户端实例')
       chatClientStore.setClient(client)
+      if (!providerMounted) return
+      if (instance) {
+        try {
+          instance.updateClient(client)
+          logger.info('[EasemobChatCallKit] 账号切换，core IM client 已更新')
+        } catch (err) {
+          logger.error('[EasemobChatCallKit] 更新 core IM client 失败', err)
+        }
+      } else {
+        await initCallKit(client, generation)
+      }
     } else {
       logger.warn('CallKit Provider 未接收到环信客户端实例')
       chatClientStore.setClient(null)
@@ -84,12 +104,6 @@ const effectiveInitConfig = computed(() => ({
   ...defaultInitConfig,
   ...props.initConfig,
 }))
-
-let instance: CallKitV5Instance | null = null
-let rtcService: WebRtcService | null = null
-let initializing = false
-let unsubscribeRingtone: (() => void) | null = null
-let ringtoneListenersBound = false
 
 const RING_STOP_EVENTS = new Set([
   'callAccepted',
@@ -204,12 +218,18 @@ function createDefaultUserInfoProvider(client: any): UserInfoProvider {
 }
 
 async function teardownCallKit(): Promise<void> {
+  lifecycleGeneration++
   teardownRingtone()
   callKitCore.detach()
   mounted.value = false
+  clearProfileProviders()
 
+  // 先同步摘除引用，再等待异步销毁，避免此期间的新初始化复用待销毁资源。
   const current = instance
+  const service = rtcService
   instance = null
+  rtcService = null
+
   if (current) {
     try {
       await current.dispose()
@@ -217,9 +237,6 @@ async function teardownCallKit(): Promise<void> {
       logger.warn('[EasemobChatCallKit] 销毁 core 失败', err)
     }
   }
-
-  const service = rtcService
-  rtcService = null
   if (service) {
     try {
       await service.destroy()
@@ -227,44 +244,82 @@ async function teardownCallKit(): Promise<void> {
       logger.warn('[EasemobChatCallKit] 销毁 RTC 服务失败', err)
     }
   }
-
-  clearProfileProviders()
 }
 
-async function initCallKit() {
-  const client = chatClientStore.getChatClient
+async function initCallKit(
+  client = chatClientStore.getChatClient,
+  generation = lifecycleGeneration
+): Promise<void> {
   if (!client || initializing || instance) return
   initializing = true
+  let ownedService: WebRtcService | null = null
+  let pendingInstance: CallKitV5Instance | null = null
+
+  const isStale = () =>
+    generation !== lifecycleGeneration || chatClientStore.getChatClient !== client
+
   try {
-    if (!rtcService) {
-      rtcService = new WebRtcService({
+    let service = rtcService
+    if (!service) {
+      ownedService = new WebRtcService({
         appId: props.agoraAppId || '',
         client: props.agoraClient,
       })
-      await rtcService.initialize()
+      rtcService = ownedService
+      service = ownedService
+      await service.initialize()
     }
 
-    instance = createCallKitV5({
+    if (isStale()) return
+
+    pendingInstance = createCallKitV5({
       client,
-      rtcService,
+      rtcService: service,
       userProfile: {
         userId: (client as any).user || '',
       },
       inviteTimeout: effectiveInitConfig.value.inviteTimeout,
       logger,
     })
+    callKitCore.attach(pendingInstance, service)
+    if (isStale()) return
 
-    callKitCore.attach(instance, rtcService)
+    instance = pendingInstance
+    pendingInstance = null
     setupRingtone()
     initError.value = ''
     // 只有 core 装配成功后才渲染业务 UI，避免 UI 在 attach 之前调用控制 API
     mounted.value = true
     logger.info('[EasemobChatCallKit] callkit-v5 已装配', { core: CORE_VERSION })
   } catch (err) {
-    initError.value = err instanceof Error ? err.message : String(err)
-    logger.error('[EasemobChatCallKit] 初始化失败', err)
+    if (!isStale()) {
+      initError.value = err instanceof Error ? err.message : String(err)
+      logger.error('[EasemobChatCallKit] 初始化失败', err)
+    }
   } finally {
+    if (pendingInstance) {
+      try {
+        await pendingInstance.dispose()
+      } catch (err) {
+        logger.warn('[EasemobChatCallKit] 清理未生效 core 失败', err)
+      }
+    }
+
+    if (ownedService && (isStale() || !instance)) {
+      if (rtcService === ownedService) rtcService = null
+      try {
+        await ownedService.destroy()
+      } catch (err) {
+        logger.warn('[EasemobChatCallKit] 清理未生效 RTC 服务失败', err)
+      }
+    }
+
     initializing = false
+    // 初始化期间的账号切换已被旧代际拦截，这里只为最新账号补一次初始化。
+    const latestClient = chatClientStore.getChatClient
+    if (providerMounted && generation !== lifecycleGeneration && latestClient && !instance) {
+      await initCallKit(latestClient, lifecycleGeneration)
+    }
   }
 }
 
@@ -302,28 +357,13 @@ watch(
 )
 
 onMounted(async () => {
+  providerMounted = true
   applyLoggerConfig()
   await initCallKit()
 })
 
-watch(
-  () => chatClientStore.getChatClient,
-  async (client, oldClient) => {
-    if (!client || client === oldClient) return
-    if (!instance) {
-      await initCallKit()
-      return
-    }
-    try {
-      instance.updateClient(client)
-      logger.info('[EasemobChatCallKit] 账号切换，core IM client 已更新')
-    } catch (err) {
-      logger.error('[EasemobChatCallKit] 更新 core IM client 失败', err)
-    }
-  }
-)
-
 onUnmounted(async () => {
+  providerMounted = false
   await teardownCallKit()
   chatClientStore.setClient(null)
 })

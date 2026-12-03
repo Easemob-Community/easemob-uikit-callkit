@@ -1436,6 +1436,63 @@ describe('CallKitCore', () => {
     })
   })
 
+  describe('IM client generation', () => {
+    it('账号切换后丢弃旧的单聊主叫 token 结果', async () => {
+      const token = createDeferred<any>()
+      const oldClient = createMockIMClient({ getRTCToken: vi.fn().mockReturnValue(token.promise) })
+      const { core, events } = createCore(oldClient)
+      const inviting = core.inviteCall({ calleeUserId: 'user_b', callType: CALL_TYPE.VIDEO_1V1 })
+
+      core.updateImClient(createMockIMClient({ user: 'user_new', context: { userId: 'user_new', jid: { clientResource: 'dev_new' } } }))
+      token.resolve({ data: { RTCToken: 'old_token', appId: 'old_app', RTCUId: 1 } })
+      await inviting
+
+      expect(events.filter((event) => event.type === 'callInvited')).toHaveLength(0)
+      expect(core.getSingleCallState().status).toBe(CALL_STATUS.IDLE)
+    })
+
+    it('账号切换后丢弃旧的群聊主叫 token 结果', async () => {
+      const token = createDeferred<any>()
+      const oldClient = createMockIMClient({ getRTCToken: vi.fn().mockReturnValue(token.promise) })
+      const { core, events } = createCore(oldClient)
+      const inviting = core.inviteGroupCall({
+        groupId: 'group_001', participantIds: ['user_b'], callType: CALL_TYPE.VIDEO_MULTI,
+      })
+
+      core.updateImClient(createMockIMClient({ user: 'user_new', context: { userId: 'user_new', jid: { clientResource: 'dev_new' } } }))
+      token.resolve({ data: { RTCToken: 'old_token', appId: 'old_app', RTCUId: 1 } })
+      await inviting
+
+      expect(events.filter((event) => event.type === 'groupCallInit')).toHaveLength(0)
+      expect(core.getGroupCallSession()).toBeNull()
+      expect(core.getSingleCallState().status).toBe(CALL_STATUS.IDLE)
+    })
+
+    it.each(['single', 'group'])('账号切换后丢弃旧的 %s 来电 token 结果', async (kind) => {
+      const token = createDeferred<any>()
+      const oldClient = createMockIMClient({ getRTCToken: vi.fn().mockReturnValue(token.promise) })
+      const { core, events } = createCore(oldClient)
+      const incoming = getHandlerMap(oldClient).onTextMessage({
+        from: 'user_a', to: 'user_local', id: 'msg_old',
+        ext: {
+          action: 'invite', callId: 'call_old', callerIMName: 'user_a', callerDevId: 'dev_a',
+          calleeIMName: 'user_local', channelName: 'ch_old', type: kind === 'group' ? CALL_TYPE.VIDEO_MULTI : CALL_TYPE.VIDEO_1V1,
+          chatType: kind === 'group' ? CALL_TYPE.VIDEO_MULTI : CALL_TYPE.VIDEO_1V1,
+          ...(kind === 'group' ? { callkitGroupInfo: { groupId: 'group_old' }, invitedMembers: ['user_local'] } : {}),
+          ts: Date.now(), msgType: 'rtcCallWithAgora',
+        },
+      })
+
+      core.updateImClient(createMockIMClient({ user: 'user_new', context: { userId: 'user_new', jid: { clientResource: 'dev_new' } } }))
+      token.resolve({ data: { RTCToken: 'old_token', appId: 'old_app', RTCUId: 1 } })
+      await incoming
+
+      expect(events.filter((event) => event.type === 'incomingCall')).toHaveLength(0)
+      expect(core.getSingleCallState().status).toBe(CALL_STATUS.IDLE)
+      expect(core.getGroupCallSession()).toBeNull()
+    })
+  })
+
   describe('destroy', () => {
     it('销毁后清理监听和状态', async () => {
       const { core, client } = createCore()

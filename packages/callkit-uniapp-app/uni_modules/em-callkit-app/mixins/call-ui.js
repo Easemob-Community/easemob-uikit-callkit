@@ -149,6 +149,12 @@ export default {
       videoMuted: this.initialVideoMuted,
       speakerphoneEnabled: this.mediaType === 'video',
       previewSuspended: false,
+      previewAppQueue: Promise.resolve(),
+      previewAppRunning: false,
+      previewAppDesired: null,
+      previewAppGeneration: 0,
+      appPreviewHideHandler: null,
+      appPreviewShowHandler: null,
       reconnecting: false,
       statusText: '准备通话',
       lastError: null,
@@ -243,7 +249,16 @@ export default {
     this.registerWindowResize()
     this.registerSessionEvents()
   },
+  watch: {
+    initialAudioMuted(value) {
+      this.audioMuted = Boolean(value)
+    },
+    initialVideoMuted(value) {
+      this.videoMuted = this.isVideo && Boolean(value)
+    }
+  },
   mounted() {
+    this.registerAppPreviewEvents()
     // 错误已通过 error 事件上报，这里避免自动入房产生未处理的 Promise reject。
     if (this.autoJoin) this.join().catch(() => {})
   },
@@ -481,7 +496,10 @@ export default {
       if (this.disposed) return
       this.disposed = true
       this.previewSuspended = false
+      this.previewAppDesired = null
+      this.previewAppGeneration += 1
       this.reconnecting = false
+      this.unregisterAppPreviewEvents()
       this.unregisterWindowResize()
       if (typeof this.beforeCallDispose === 'function') this.beforeCallDispose()
       if (this.session) await this.session.dispose()
@@ -554,6 +572,68 @@ export default {
       this.speakerphoneEnabled = nextEnabled
       this.$emit('speaker-changed', { enabled: nextEnabled })
     },
+    registerAppPreviewEvents() {
+      if (this.disposed || typeof uni === 'undefined') return
+      const generation = this.previewAppGeneration
+      if (!this.appPreviewHideHandler) {
+        this.appPreviewHideHandler = () => {
+          if (generation === this.previewAppGeneration) this.queueAppPreview(true)
+        }
+      }
+      if (!this.appPreviewShowHandler) {
+        this.appPreviewShowHandler = () => {
+          if (generation === this.previewAppGeneration) this.queueAppPreview(false)
+        }
+      }
+      if (typeof uni.onAppHide === 'function' && !this.appPreviewHideBound) {
+        uni.onAppHide(this.appPreviewHideHandler)
+        this.appPreviewHideBound = true
+      }
+      if (typeof uni.onAppShow === 'function' && !this.appPreviewShowBound) {
+        uni.onAppShow(this.appPreviewShowHandler)
+        this.appPreviewShowBound = true
+      }
+    },
+    unregisterAppPreviewEvents() {
+      this.previewAppGeneration += 1
+      if (typeof uni !== 'undefined') {
+        if (this.appPreviewHideHandler && this.appPreviewHideBound && typeof uni.offAppHide === 'function') {
+          uni.offAppHide(this.appPreviewHideHandler)
+        }
+        if (this.appPreviewShowHandler && this.appPreviewShowBound && typeof uni.offAppShow === 'function') {
+          uni.offAppShow(this.appPreviewShowHandler)
+        }
+      }
+      this.appPreviewHideHandler = null
+      this.appPreviewShowHandler = null
+      this.appPreviewHideBound = false
+      this.appPreviewShowBound = false
+    },
+    queueAppPreview(hidden) {
+      if (this.disposed) return this.previewAppQueue
+      // 重复的 hide/show 只保留一次；stop 未完成时 show 进入同一串行队列。
+      if (this.previewAppDesired === hidden) return this.previewAppQueue
+      this.previewAppDesired = hidden
+      if (this.previewAppRunning) return this.previewAppQueue
+
+      const generation = this.previewAppGeneration
+      this.previewAppRunning = true
+      this.previewAppQueue = (async () => {
+        try {
+          while (!this.disposed && generation === this.previewAppGeneration && this.previewAppDesired !== null) {
+            const shouldHide = this.previewAppDesired
+            this.previewAppDesired = null
+            if (shouldHide) await this.suspendPreview()
+            else await this.resumePreview()
+          }
+        } catch (error) {
+          this.reportError(error)
+        } finally {
+          this.previewAppRunning = false
+        }
+      })()
+      return this.previewAppQueue
+    },
     async suspendPreview() {
       if (!this.isVideo || this.videoMuted || this.disposed || !this.session || !this.session.engineReady) return
       this.previewSuspended = true
@@ -577,7 +657,7 @@ export default {
       // 只有原生恢复成功后才清除标志，失败时允许 onShow 或业务方再次重试。
       await this.session.startPreview()
       this.previewSuspended = false
-      if (typeof this.onPreviewResumed === 'function') this.onPreviewResumed()
+      if (!this.disposed && typeof this.onPreviewResumed === 'function') this.onPreviewResumed()
     },
     handleConnectionStateChanged(data) {
       const state = Number(data.state)

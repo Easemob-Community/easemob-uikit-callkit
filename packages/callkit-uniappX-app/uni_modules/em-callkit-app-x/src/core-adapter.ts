@@ -198,8 +198,8 @@ export function createUniappAppCallKit(options: CreateUniappAppCallKitOptions): 
       if (disposed) return
       disposed = true
       callUi?.dispose()
-      if (ownedRtcAdapter) await ownedRtcAdapter.dispose()
       await core.destroy()
+      if (ownedRtcAdapter) await ownedRtcAdapter.dispose()
     }
   }
 }

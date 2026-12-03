@@ -83,7 +83,6 @@
 
 <script setup lang="ts">
 import { ref, onMounted, onUnmounted, computed, watch } from 'vue'
-import type { IAgoraRTCRemoteUser } from 'agora-rtc-sdk-ng'
 import { useRtcService } from '../../composables/useRtcService'
 import { useSingleCallStore } from '../../store/singleCall'
 import { useGlobalCallStore } from '../../store/globalCall'
@@ -155,6 +154,16 @@ let isPlayingRemoteVideo = false
 // 重试计数
 const retryCount = ref(0)
 const MAX_RETRY = 5
+let remoteVideoTimer: ReturnType<typeof setTimeout> | null = null
+let componentActive = true
+
+const scheduleRemoteVideo = (targetUid?: string, delay = 0) => {
+  if (remoteVideoTimer) clearTimeout(remoteVideoTimer)
+  remoteVideoTimer = setTimeout(() => {
+    remoteVideoTimer = null
+    if (componentActive) void playRemoteVideo(targetUid)
+  }, delay)
+}
 
 // 对方摄像头是否处于关闭状态：通话已接通且对方没有发布视频
 const isRemoteVideoOff = computed(() => {
@@ -321,9 +330,7 @@ const playRemoteVideo = async (targetUid?: string) => {
       if (retryCount.value < MAX_RETRY) {
         retryCount.value++
         logger.debug(`远程视频轨道未就绪，重试 ${retryCount.value}/${MAX_RETRY}`, { uid: remoteUser.uid })
-        setTimeout(() => {
-          playRemoteVideo(targetUid)
-        }, 500)
+        scheduleRemoteVideo(targetUid, 500)
       } else {
         logger.error(`播放远程视频失败：重试${MAX_RETRY}次后仍未找到远程视频轨道`, { uid: remoteUser.uid })
       }
@@ -365,10 +372,7 @@ const playLocalVideo = () => {
   }
 }
 
-// RTC 事件处理器引用（用于组件卸载时解绑）
-let userPublishedHandler: ((user: IAgoraRTCRemoteUser, mediaType: 'audio' | 'video') => void) | null = null
-let userUnpublishedHandler: ((user: IAgoraRTCRemoteUser, mediaType: 'audio' | 'video') => void) | null = null
-let userInfoUpdatedHandler: ((uid: string | number, message: string) => void) | null = null
+let unsubscribeRemoteEvents: (() => void) | null = null
 
 // 生命周期清理引用（从 onMounted 提升到模块级，供 onUnmounted 使用）
 let stopWatch: (() => void) | null = null
@@ -385,10 +389,8 @@ onMounted(() => {
   if (isInCall.value) {
     playLocalVideo()
     if (props.type === 'video') {
-      setTimeout(() => {
-        retryCount.value = 0
-        playRemoteVideo()
-      }, 300)
+      retryCount.value = 0
+      scheduleRemoteVideo(undefined, 300)
     }
     void playRemoteAudioTracks()
   }
@@ -437,74 +439,38 @@ onMounted(() => {
     { immediate: false } // 不立即执行，等待组件挂载后
   )
   
-  // 监听RTC事件 - 监听远程用户发布媒体
-  if (rtcService.value) {
-    const client = rtcService.value.getClient()
-    if (client) {
-      // RtcService 已经自动订阅了远程用户，这里只需要播放视频
-      userPublishedHandler = async (user: IAgoraRTCRemoteUser, mediaType: 'audio' | 'video') => {
-        logger.info('组件收到远程用户发布媒体:', { uid: user.uid, mediaType })
-
-        // 如果是视频，等待订阅完成后播放远程视频
-        if (mediaType === 'video') {
-          remoteVideoEnabled.value = true
-          // 延迟一小段时间确保订阅完成
-          setTimeout(() => {
-            playRemoteVideo(user.uid.toString())
-          }, 100)
-        } else {
-          void rtcService.value?.playRemoteAudio(user.uid)
-        }
-      }
-      
-      // 监听远程用户取消发布
-      userUnpublishedHandler = (user: IAgoraRTCRemoteUser, mediaType: 'audio' | 'video') => {
-        if (mediaType === 'video') {
-          hasRemoteVideo.value = false
-          remoteVideoEnabled.value = false
-          retryCount.value = 0
-          if (currentRemoteVideoTrack) {
-            try {
-              currentRemoteVideoTrack.stop()
-            } catch (e) {
-              logger.warn('停止远程视频轨道失败', e)
-            }
-            currentRemoteVideoTrack = null
-          }
-        } else {
-          rtcService.value?.stopRemoteAudio(user.uid)
-        }
-      }
-
-      client.on('user-published', userPublishedHandler)
-      client.on('user-unpublished', userUnpublishedHandler)
-      // 远端仅关闭摄像头时只发 mute-video，不触发 unpublish，画面会卡在最后一帧
-      userInfoUpdatedHandler = (uid, message) => {
-        if (message === 'mute-video') {
-          logger.info('远端关闭摄像头，停止播放并显示占位', { uid })
-          hasRemoteVideo.value = false
-          remoteVideoEnabled.value = false
-          retryCount.value = 0
-          if (currentRemoteVideoTrack) {
-            try {
-              currentRemoteVideoTrack.stop()
-            } catch (e) {
-              logger.warn('停止远程视频轨道失败', e)
-            }
-            currentRemoteVideoTrack = null
-          }
-          if (remoteVideo.value) remoteVideo.value.innerHTML = ''
-        } else if (message === 'unmute-video') {
-          logger.info('远端重新打开摄像头，恢复播放', { uid })
-          remoteVideoEnabled.value = true
-          setTimeout(() => {
-            playRemoteVideo(String(uid))
-          }, 100)
-        }
-      }
-      client.on('user-info-updated', userInfoUpdatedHandler)
+  // 服务已完成订阅与 mute/unmute 归一化，UI 只消费统一远端事件。
+  unsubscribeRemoteEvents = rtcService.value?.subscribeRemoteEvents((event) => {
+    if (event.type !== 'userPublished' && event.type !== 'userUnpublished') return
+    if (event.mediaType === 'audio') {
+      if (event.type === 'userPublished') void rtcService.value?.playRemoteAudio(event.uid)
+      else rtcService.value?.stopRemoteAudio(event.uid)
+      return
     }
-  }
+
+    if (event.type === 'userPublished') {
+      remoteVideoEnabled.value = true
+      scheduleRemoteVideo(String(event.uid), 100)
+      return
+    }
+
+    hasRemoteVideo.value = false
+    remoteVideoEnabled.value = false
+    retryCount.value = 0
+    if (remoteVideoTimer) {
+      clearTimeout(remoteVideoTimer)
+      remoteVideoTimer = null
+    }
+    if (currentRemoteVideoTrack) {
+      try {
+        currentRemoteVideoTrack.stop()
+      } catch (e) {
+        logger.warn('停止远程视频轨道失败', e)
+      }
+      currentRemoteVideoTrack = null
+    }
+    if (remoteVideo.value) remoteVideo.value.innerHTML = ''
+  }) || null
   
   // 监听窗口展开事件，重新播放远程视频
   handleWindowExpanded = () => {
@@ -512,11 +478,7 @@ onMounted(() => {
     // 重置重试计数
     retryCount.value = 0
     // 延迟确保DOM已更新
-    setTimeout(() => {
-      if (props.type === 'video' && rtcService.value) {
-        playRemoteVideo()
-      }
-    }, 200)
+    if (props.type === 'video' && rtcService.value) scheduleRemoteVideo(undefined, 200)
   }
   
   window.addEventListener('callkit:window-expanded', handleWindowExpanded)
@@ -533,6 +495,13 @@ onMounted(() => {
 // onUnmounted 时不主动离开频道，由 CallService 统一管理
 // 这样避免重复离开频道的操作
 onUnmounted(() => {
+  componentActive = false
+  if (remoteVideoTimer) {
+    clearTimeout(remoteVideoTimer)
+    remoteVideoTimer = null
+  }
+  unsubscribeRemoteEvents?.()
+  unsubscribeRemoteEvents = null
   // 清理 store 订阅
   if (stopWatch) {
     stopWatch()
@@ -551,19 +520,6 @@ onUnmounted(() => {
     document.removeEventListener('visibilitychange', handleVisibilityChange)
     handleVisibilityChange = null
   }
-
-  // 解绑 RTC 事件
-  if (rtcService.value && userPublishedHandler && userUnpublishedHandler) {
-    const client = rtcService.value.getClient()
-    if (client) {
-      client.off('user-published', userPublishedHandler)
-      client.off('user-unpublished', userUnpublishedHandler)
-      if (userInfoUpdatedHandler) client.off('user-info-updated', userInfoUpdatedHandler)
-    }
-  }
-  userPublishedHandler = null
-  userUnpublishedHandler = null
-  userInfoUpdatedHandler = null
 
   // 停止当前播放的远程视频轨道，释放 Agora 内部播放器
   if (currentRemoteVideoTrack) {

@@ -250,17 +250,21 @@ export class WebRtcAdapter implements RtcAdapter {
     mediaType?: 'audio' | 'video',
     extra?: Record<string, any>
   ): Promise<void> {
+    const generation = this.generation
     const key = String(uid)
     let userId = this.uidToUserId.get(key)
     if (!userId && this.resolveUserId) {
       try {
         userId = (await this.resolveUserId(uid)) || undefined
+        if (generation !== this.generation) return
         if (userId) this.uidToUserId.set(key, userId)
       } catch (err) {
+        if (generation !== this.generation) return
         logger.debug('[WebRtcAdapter] UID → userId 解析失败', { uid, err })
       }
     }
 
+    if (generation !== this.generation) return
     if (userId) {
       this.userIdToUid.set(userId, Number(uid))
     }

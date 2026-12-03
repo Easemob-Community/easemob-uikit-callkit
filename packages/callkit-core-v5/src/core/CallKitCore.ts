@@ -60,6 +60,8 @@ export class CallKitCore {
   private groupCallHadRemoteJoined = false
   // 防止 inviteCall / inviteGroupCall 被并发调用导致状态机被覆盖
   private invitingLock = false
+  // 账号切换后，旧 client 发出的异步 token 请求不得再初始化新账号的通话。
+  private imClientEpoch = 0
 
   // 群聊被叫方在 fetchRtcToken 期间可能收到主叫的取消/离开信令，
   // 但此时 singleCallState 仍为 IDLE，SignalRouter 会忽略这些信令。
@@ -170,6 +172,7 @@ export class CallKitCore {
     if (this.destroyed) throw new Error('CallKitCore 已销毁')
     if (!imClient) throw new Error('updateImClient 需要有效的 IM 客户端实例')
 
+    this.imClientEpoch++
     this.config.imClient = imClient
     this.signalSender.updateImClient(imClient)
     this.imListener.updateImClient(imClient)
@@ -195,10 +198,11 @@ export class CallKitCore {
     try {
       const callId = generateRandomChannel(16)
       const channel = generateRandomChannel(12)
-      const rtc = await this.fetchRtcToken(channel)
+      const epoch = this.imClientEpoch
+      const rtc = await this.fetchRtcToken(channel, epoch)
 
-      // token 等待期间可能已销毁，或另一通 incoming/outgoing 已占用状态机。
-      if (this.destroyed) return
+      // token 等待期间可能已销毁、切换账号，或另一通 incoming/outgoing 已占用状态机。
+      if (this.destroyed || epoch !== this.imClientEpoch) return
       if (!this.isIdle()) throw new Error('当前正在通话中，无法发起新通话')
 
       const stateResult = this.singleCallState.initInvite({
@@ -564,9 +568,10 @@ export class CallKitCore {
       const callId = generateRandomChannel(16)
       const channel = generateRandomChannel(12)
       const callTypeStr = params.callType === CALL_TYPE.VIDEO_MULTI ? 'video' : 'audio'
-      const rtc = await this.fetchRtcToken(channel)
+      const epoch = this.imClientEpoch
+      const rtc = await this.fetchRtcToken(channel, epoch)
 
-      if (this.destroyed) return
+      if (this.destroyed || epoch !== this.imClientEpoch) return
       if (!this.isIdle()) throw new Error('当前正在通话中，无法发起新通话')
 
       const groupName = params.ext?.groupName || params.groupId
@@ -714,9 +719,13 @@ export class CallKitCore {
    * 获取本次呼叫独立的 RTC 凭据，不写共享可变状态。
    * 调用方在确认该呼叫仍可提交后，才按 callId 保存这份结果。
    */
-  private async fetchRtcToken(channel: string): Promise<{ token: string; appId: string; uid: number }> {
+  private async fetchRtcToken(
+    channel: string,
+    epoch = this.imClientEpoch
+  ): Promise<{ token: string; appId: string; uid: number }> {
+    const imClient = this.config.imClient
     try {
-      const tokenRes: any = await this.config.imClient.getRTCToken(channel)
+      const tokenRes: any = await imClient.getRTCToken(channel)
       const data: any = tokenRes?.data ?? tokenRes ?? {}
       const token: string = data.RTCToken ?? data.accessToken ?? tokenRes?.accessToken ?? ''
       const appId: string = data.appId ?? tokenRes?.appId ?? ''
@@ -734,6 +743,7 @@ export class CallKitCore {
       }
       return { token, appId, uid }
     } catch (err) {
+      if (epoch !== this.imClientEpoch || this.destroyed) return { token: '', appId: '', uid: 0 }
       this.emitError('rtcTokenFetchFailed', err, { channel })
       this.logger.warn('[CallKitCore] 获取 RTC token 失败，使用空 token', err)
       return { token: '', appId: '', uid: 0 }
@@ -945,6 +955,7 @@ export class CallKitCore {
     if (this.destroyed) return
     const shouldLeaveChannel = !this.singleCallState.isIdle() && !!this.config.rtcAdapter
     this.destroyed = true
+    this.imClientEpoch++
 
     // Clear local resources synchronously before awaiting external RTC teardown.
     this.clearInviteTimeout()
@@ -1103,6 +1114,7 @@ export class CallKitCore {
     const callerUserId = (ext.callerIMName as string) || (msg.from as string) || ''
     const groupId = (ext.callkitGroupInfo?.groupId || ext.groupId || '') as string
     const invitedMembers: string[] = ext.invitedMembers || ext.receiverList || []
+    const epoch = this.imClientEpoch
 
     // Deduplicate while the first invite owns this call's abort record.
     if (this.pendingIncomingInvites.has(callId)) return
@@ -1111,14 +1123,14 @@ export class CallKitCore {
 
     let rtc: { token: string; appId: string; uid: number }
     try {
-      rtc = await this.fetchRtcToken(channel)
+      rtc = await this.fetchRtcToken(channel, epoch)
     } finally {
       if (this.pendingIncomingInvites.get(callId) === pending) {
         this.pendingIncomingInvites.delete(callId)
       }
     }
 
-    if (this.destroyed) return
+    if (this.destroyed || epoch !== this.imClientEpoch) return
     if (pending.aborted || this.isCallRecentlyCanceled(callId)) {
       this.logger.warn('[CallKitCore] Group invite was canceled while fetching its token; skipping initialization')
       return
@@ -1190,6 +1202,7 @@ export class CallKitCore {
     const callerDevId = ext.callerDevId as string
     const callerUserId = (ext.callerIMName as string) || (msg.from as string) || ''
     const calleeUserId = (ext.calleeIMName as string) || (msg.to as string) || ''
+    const epoch = this.imClientEpoch
 
     this.logger.debug('[CallKitCore] handleSingleCallInvite', {
       from: msg.from,
@@ -1206,14 +1219,14 @@ export class CallKitCore {
 
     let rtc: { token: string; appId: string; uid: number }
     try {
-      rtc = await this.fetchRtcToken(channel)
+      rtc = await this.fetchRtcToken(channel, epoch)
     } finally {
       if (this.pendingIncomingInvites.get(callId) === pending) {
         this.pendingIncomingInvites.delete(callId)
       }
     }
 
-    if (this.destroyed) return
+    if (this.destroyed || epoch !== this.imClientEpoch) return
     if (pending.aborted) {
       this.logger.warn('[CallKitCore] Single invite was canceled while fetching its token; skipping initialization')
       return
