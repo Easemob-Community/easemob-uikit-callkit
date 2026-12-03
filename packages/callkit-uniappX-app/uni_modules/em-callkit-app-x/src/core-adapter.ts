@@ -53,7 +53,7 @@ export interface UniappAppCallKit {
   callUi?: CallUiBridge
   /** 账号切换：先更新 SDK5 ChatClient，再热更新 Core */
   updateClient: (client: SDK5ChatClient) => void
-  /** 先释放 RTC，再销毁 Core 事件监听 */
+  /** 先由 Core 完成活动通话离房，再释放自有 RTC 与事件监听 */
   dispose: () => Promise<void>
 }
 

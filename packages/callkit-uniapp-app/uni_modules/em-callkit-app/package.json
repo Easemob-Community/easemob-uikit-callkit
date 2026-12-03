@@ -2,16 +2,14 @@
   "name": "em-callkit-app",
   "id": "em-callkit-app",
   "displayName": "环信 CallKit SDK5 App",
-  "version": "0.2.0",
+  "version": "1.0.0",
   "description": "环信 CallKit UniApp Android/iOS 适配插件，基于 easemob-websdk 5.x 与 em-agora-rtc-uts",
   "keywords": [
     "easemob",
     "callkit",
-    "sdk5",
     "uniapp",
     "agora",
-    "audio-call",
-    "video-call"
+    "音视频"
   ],
   "license": "MIT",
   "author": "Easemob",
@@ -19,9 +17,11 @@
   "engines": {
     "HBuilderX": "^4.0.0"
   },
-  "peerDependencies": {
-    "easemob-websdk": "^5.0.0",
+  "dependencies": {
     "@easemob-community/callkit-core-v5": "^0.1.0"
+  },
+  "peerDependencies": {
+    "easemob-websdk": "^5.0.0"
   },
   "uni_modules": {
     "dependencies": [
@@ -58,5 +58,17 @@
         }
       }
     }
+  },
+  "dcloudext": {
+    "type": "component-vue",
+    "declaration": {
+      "ads": "无",
+      "data": "摄像头画面、麦克风音频（仅通话期间实时采集并通过 Agora RTC 传输，不落地存储）\n通话信令：通话 ID、频道名、IM 用户 ID 与设备 ID、通话状态与时间戳（经宿主配置的环信 IM 服务传输）\n设备与网络信息：设备型号、系统版本、网络类型（用于接入调度与弱网重连）\n\n【服务器地址】\n环信 IM 与 RTC Token 服务：由宿主初始化 SDK 时配置，通常为 *.easemob.com\nAgora RTC 网关：由 SDK 按就近接入动态调度，主要为 *.agora.io（海外）、*.agoraio.cn（国内）及其音视频传输节点\n宿主自有 RTC Token 接口：由业务调用方传入，插件不内置固定地址\n插件不向上述以外第三方上报数据，调试日志仅输出到控制台，不上传",
+      "permissions": "【Android】\nandroid.permission.INTERNET —— 通话信令与音视频传输的网络连接（安装即授予）\nandroid.permission.ACCESS_NETWORK_STATE —— 检测网络状态，弱网提示与重连（安装即授予）\nandroid.permission.ACCESS_WIFI_STATE —— 识别 Wi-Fi 网络类型，优化音视频传输（安装即授予）\nandroid.permission.CAMERA —— 视频通话采集摄像头画面（运行时申请）\nandroid.permission.RECORD_AUDIO —— 语音/视频通话采集麦克风音频（运行时申请）\nandroid.permission.MODIFY_AUDIO_SETTINGS —— 通话中切换扬声器/听筒、调节音频路由（安装即授予）\nandroid.permission.BLUETOOTH —— Android 11 及以下连接蓝牙耳机，作为可选音频路由（安装即授予）\nandroid.permission.BLUETOOTH_CONNECT —— Android 12 及以上连接蓝牙耳机，作为可选音频路由（运行时申请，拒绝不影响通话）\n\n【iOS】\nNSCameraUsageDescription —— 需要使用摄像头进行视频通话\nNSMicrophoneUsageDescription —— 需要使用麦克风进行语音通话"
+    },
+    "vapor": "x",
+    "darkmode": "x",
+    "i18n": "x",
+    "widescreen": "x"
   }
 }

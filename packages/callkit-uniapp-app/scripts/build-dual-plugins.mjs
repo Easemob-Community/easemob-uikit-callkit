@@ -64,6 +64,10 @@ async function buildPlugin({ id, extension, manifest, platformDir }) {
 
   const readmeSource = id === 'em-callkit-app' ? 'README.md' : 'README.x.md'
   await cp(path.join(sourceDir, readmeSource), path.join(targetDir, 'README.md'))
+
+  // 插件市场要求根目录 changelog.md 与版本号更新日志自动同步
+  const changelogSource = id === 'em-callkit-app' ? 'changelog.md' : 'changelog.x.md'
+  await cp(path.join(sourceDir, changelogSource), path.join(targetDir, 'changelog.md'))
   return targetDir
 }
 

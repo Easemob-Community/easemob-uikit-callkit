@@ -12,7 +12,7 @@
 | iOS | iOS 16 及以上 |
 | 页面类型 | `.uvue` |
 | 运行方式 | 自定义基座或正式 App 安装包 |
-| CallKit 插件版本 | 0.2.0 |
+| CallKit 插件版本 | 1.0.0 |
 | RTC 依赖版本 | 1.1.0 或兼容的更新版本 |
 
 不支持 H5、小程序、鸿蒙 NEXT、传统 nvue 页面和 Vue 2。插件不包含后台保活、系统来电、PushKit/CallKit、应用被杀后的唤醒或 RTC Token 自动续期。
@@ -34,10 +34,10 @@ HBuilderX 应根据依赖声明自动获取 RTC 插件。业务工程不要再�
 ### 2.2 安装 npm 依赖
 
 ```bash
-npm install easemob-websdk@^5 @easemob-community/callkit-core-v5
+npm install "easemob-websdk@^5" "@easemob-community/callkit-core-v5@^0.1.0"
 ```
 
-这两个包是宿主 peerDependencies，不会由 uni_modules 自动安装。宿主应统一控制 `easemob-websdk` 版本，避免业务 IM 与 CallKit 使用不同 SDK 实例。
+这两个包都是宿主 npm 依赖，HBuilderX 只自动安装 `uni_modules.dependencies`，不会安装 npm 包，需要在项目根目录手动执行。宿主应统一控制 `easemob-websdk` 版本，避免业务 IM 与 CallKit 使用不同 SDK 实例。
 
 ## 3. 配置通话页
 
@@ -272,6 +272,6 @@ RTC 插件声明 Android 所需权限，但业务仍需在合适时机申请运�
 - Android 与 iOS 分别进行一对一、群语音和群视频真机回归。
 - 验证主叫预览、接听交接、拒接、取消、挂断、重连、前后台、静音和摄像头切换。
 - 在空白 UniApp X 工程中从市场新装，确认只自动下载匹配的 RTC 插件。
-- 安装 npm peerDependencies、注册通话页并重新制作自定义基座后跑通核心流程。
+- 安装 `easemob-websdk`、注册通话页并重新制作自定义基座后跑通核心流程。
 
 生成发布目录或通过 typecheck 不代表已完成真机验收或插件市场上架。

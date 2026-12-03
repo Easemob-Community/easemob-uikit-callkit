@@ -11,17 +11,16 @@
 
 ## 依赖
 
-**插件本身不带任何 npm 包**，下面这些全部由宿主自己安装（`uni_modules` 的 `dependencies`
-只负责其它 uni_modules 插件，涉及 npm 包一律不管）：
+插件不带预打包代码，依赖分两类：`uni_modules.dependencies` 由 HBuilderX 从插件市场自动安装；
+npm 依赖（标准 `dependencies` / `peerDependencies`）不在 HBuilderX 的依赖检查范围内，需要在宿主项目根目录安装。
 
 | 依赖 | 形态 | 谁装 |
 |---|---|---|
 | `em-callkit-app` | uni_modules 插件 | 复制/插件市场导入 |
-| `em-agora-rtc-uts` | uni_modules 插件（UTS 原生） | 见下方说明 |
-| `easemob-websdk@^5` | npm | **宿主** `npm i` |
+| `em-agora-rtc-uts` | uni_modules 插件（UTS 原生） | HBuilderX 自动安装 |
 | `@easemob-community/callkit-core-v5` | npm | **宿主** `npm i` |
+| `easemob-websdk@^5` | npm | **宿主** `npm i` |
 
-两个 npm 包已写进 `package.json` 的 `peerDependencies`，只是契约声明，**不会被自动安装**；
 宿主漏装会在编译期直接报 `Cannot find module`。
 
 > 为什么 websdk 必须宿主装：它在运行时被 `createCallKitHost` 直接调用
@@ -31,10 +30,10 @@
 ### 安装步骤
 
 1. 从 DCloud 插件市场导入 `em-callkit-app`，检查其 `uni_modules.dependencies` 自动关联的 RTC 插件是否已下载。
-2. 在宿主项目安装 npm 依赖：
+2. 在宿主项目根目录安装 npm 依赖（HBuilderX 不会自动安装 npm 包）：
 
 ```bash
-npm install easemob-websdk@^5 @easemob-community/callkit-core-v5
+npm install "easemob-websdk@^5" "@easemob-community/callkit-core-v5@^0.1.0"
 ```
 
 3. 确认目录结构如下，且没有同时安装另一套 RTC 原生插件：
@@ -48,7 +47,7 @@ uni_modules/
 4. 在 `pages.json` 注册 `/pages/call/call`，可复制验证工程的 `pages/call/call.nvue`。
 5. 制作包含 Agora RTC 的自定义基座或正式安装包。RTC 插件升级后必须重新制作基座。
 
-当前发布清单版本为 0.2.0，配套验证的 RTC Release 为 1.0.1。后续升级以插件市场和 GitHub Release 的实际版本为准。
+当前发布清单版本为 1.0.0，配套验证的 RTC Release 为 1.0.1。后续升级以插件市场和 GitHub Release 的实际版本为准。
 
 ## 快速接入（推荐）
 
@@ -208,6 +207,9 @@ send(type) {
 - 挂断 → `core.hangup()`，结束态由 Core 事件卸载组件；
 - 群聊来电遮罩（`agora-call-group` 没有呼叫页）。
 
+`components/em-callkit-app/em-callkit-app.nvue` 是同名入口组件（插件市场要求组件包内存在 `components/<插件ID>`），
+内部直接复用 `em-call-stage`，props / 事件完全一致，按需选择任一即可。
+
 | prop | 说明 |
 |---|---|
 | `view` | 通话快照（`CallViewProps`），必须 |
@@ -317,7 +319,7 @@ pnpm build:plugins
 
 - [ ] 空白 UniApp Vue 3 工程可以从市场导入本插件。
 - [ ] HBuilderX 自动下载且只下载匹配的 RTC 插件。
-- [ ] 宿主安装两个 npm peerDependencies 后编译无缺失模块。
+- [ ] 宿主安装两个 npm 依赖后编译无缺失模块。
 - [ ] Android 和 iOS 自定义基座均包含 Agora 原生能力。
 - [ ] 包内没有示例、测试、缓存、本机路径和重复 RTC 依赖。
 

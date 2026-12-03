@@ -47,18 +47,18 @@
 
 传统验证工程当前使用：
 
-- `em-callkit-app` 0.2.0。
+- `em-callkit-app` 1.0.0。
 - `em-agora-rtc-uts` 1.0.1。
 - `easemob-websdk` 5.x。
 - `@easemob-community/callkit-core-v5` 0.1.x。
 
-宿主业务工程仍需安装 npm 依赖：
+宿主业务工程需要在根目录安装两个 npm 依赖（HBuilderX 只自动安装 uni_modules 依赖，不会安装 npm 包）：
 
 ```bash
-npm install easemob-websdk@^5 @easemob-community/callkit-core-v5
+npm install "easemob-websdk@^5" "@easemob-community/callkit-core-v5@^0.1.0"
 ```
 
-`uni_modules.dependencies` 只处理 uni_modules 插件，不负责安装 npm 包。标准 HBuilderX 基座不包含 Agora 原生模块，必须制作自定义基座或正式安装包。
+`uni_modules.dependencies` 只处理 uni_modules 插件。标准 HBuilderX 基座不包含 Agora 原生模块，必须制作自定义基座或正式安装包。
 
 ## 4. 目录结构
 
@@ -220,7 +220,7 @@ pnpm typecheck
 分别创建空白传统 UniApp 与 UniApp X 工程，只导入对应 CallKit 市场插件：
 
 1. 自动得到且只得到一个匹配的 RTC 插件。
-2. 安装两个 npm peerDependencies。
+2. 在项目根目录安装两个 npm 依赖。
 3. 注册通话页并制作自定义基座。
 4. 完成一对一和群通话核心流程。
 5. 确认包内无示例页面、测试、缓存和其他项目路径。

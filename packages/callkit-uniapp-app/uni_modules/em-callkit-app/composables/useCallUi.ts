@@ -1,4 +1,4 @@
-import { ref, computed, onMounted, onUnmounted } from 'vue'
+import { ref, computed, watch, onMounted, onUnmounted } from 'vue'
 import { RtcCallSession } from '@/uni_modules/em-agora-rtc-uts-x/rtc-call-session'
 import {
   CALL_STATE,
@@ -114,6 +114,12 @@ export function useCallUi(props: CallUiProps, emit: CallUiEmit, hooks: CallUiHoo
   const safeAreaTop = ref(0)
   const safeAreaBottom = ref(0)
   let windowResizeHandler: ((event: any) => void) | null = null
+  let appPreviewHideHandler: (() => void) | null = null
+  let appPreviewShowHandler: (() => void) | null = null
+  let previewAppQueue: Promise<void> = Promise.resolve()
+  let previewAppRunning = false
+  let previewAppDesired: boolean | null = null
+  let previewAppGeneration = 0
 
   const isVideo = computed(() => (props.mediaType || 'video') === 'video')
   const joined = computed(() => callState.value === CALL_UI_STATE.JOINED)
@@ -401,7 +407,10 @@ export function useCallUi(props: CallUiProps, emit: CallUiEmit, hooks: CallUiHoo
     if (disposed.value) return
     disposed.value = true
     previewSuspended.value = false
+    previewAppDesired = null
+    previewAppGeneration += 1
     reconnecting.value = false
+    unregisterAppPreviewEvents()
     unregisterWindowResize()
     hooks.beforeCallDispose?.()
     await session.dispose()
@@ -469,6 +478,62 @@ export function useCallUi(props: CallUiProps, emit: CallUiEmit, hooks: CallUiHoo
     emit('speaker-changed', { enabled: nextEnabled })
   }
 
+  function registerAppPreviewEvents() {
+    if (disposed.value || typeof uni === 'undefined') return
+    const generation = previewAppGeneration
+    if (!appPreviewHideHandler) {
+      appPreviewHideHandler = () => {
+        if (generation === previewAppGeneration) queueAppPreview(true)
+      }
+    }
+    if (!appPreviewShowHandler) {
+      appPreviewShowHandler = () => {
+        if (generation === previewAppGeneration) queueAppPreview(false)
+      }
+    }
+    if (typeof (uni as any).onAppHide === 'function') (uni as any).onAppHide(appPreviewHideHandler)
+    if (typeof (uni as any).onAppShow === 'function') (uni as any).onAppShow(appPreviewShowHandler)
+  }
+
+  function unregisterAppPreviewEvents() {
+    previewAppGeneration += 1
+    if (typeof uni !== 'undefined') {
+      if (appPreviewHideHandler && typeof (uni as any).offAppHide === 'function') {
+        ;(uni as any).offAppHide(appPreviewHideHandler)
+      }
+      if (appPreviewShowHandler && typeof (uni as any).offAppShow === 'function') {
+        ;(uni as any).offAppShow(appPreviewShowHandler)
+      }
+    }
+    appPreviewHideHandler = null
+    appPreviewShowHandler = null
+  }
+
+  function queueAppPreview(hidden: boolean): Promise<void> {
+    if (disposed.value) return previewAppQueue
+    if (previewAppDesired === hidden) return previewAppQueue
+    previewAppDesired = hidden
+    if (previewAppRunning) return previewAppQueue
+
+    const generation = previewAppGeneration
+    previewAppRunning = true
+    previewAppQueue = (async () => {
+      try {
+        while (!disposed.value && generation === previewAppGeneration && previewAppDesired !== null) {
+          const shouldHide = previewAppDesired
+          previewAppDesired = null
+          if (shouldHide) await suspendPreview()
+          else await resumePreview()
+        }
+      } catch (error) {
+        reportError(error)
+      } finally {
+        previewAppRunning = false
+      }
+    })()
+    return previewAppQueue
+  }
+
   async function suspendPreview() {
     if (!isVideo.value || videoMuted.value || disposed.value || !session.engineReady) return
     previewSuspended.value = true
@@ -489,7 +554,7 @@ export function useCallUi(props: CallUiProps, emit: CallUiEmit, hooks: CallUiHoo
     }
     await session.startPreview()
     previewSuspended.value = false
-    hooks.onPreviewResumed?.()
+    if (!disposed.value) hooks.onPreviewResumed?.()
   }
 
   /** uvue 下 bind-error 的 detail 是 UTSJSONObject，直接读属性即可。 */
@@ -512,7 +577,15 @@ export function useCallUi(props: CallUiProps, emit: CallUiEmit, hooks: CallUiHoo
   registerWindowResize()
   registerSessionEvents()
 
+  watch(() => props.initialAudioMuted, (value) => {
+    audioMuted.value = Boolean(value)
+  })
+  watch(() => props.initialVideoMuted, (value) => {
+    videoMuted.value = isVideo.value && Boolean(value)
+  })
+
   onMounted(() => {
+    registerAppPreviewEvents()
     // 错误已通过 error 事件上报，这里避免自动入房产生未处理的 Promise reject。
     if (props.autoJoin !== false) join().catch(() => {})
   })
