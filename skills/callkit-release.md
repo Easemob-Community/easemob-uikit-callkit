@@ -1,18 +1,19 @@
 ---
 name: callkit-release
 description: >
-  指导用户或 AI 手动发布 @easemob-community/callkit-core 与
-  @easemob-community/callkit-vue3 到 npm。用于 GitHub Actions 失效或需要
-  本地一键发版的场景。
+  指导用户或 AI 手动发布 SDK 4 的 @easemob-community/callkit-core、
+  @easemob-community/callkit-vue3，以及 SDK 5 的 callkit-core-v5、
+  callkit-vue3-v5 到 npm。用于 GitHub Actions 失效或需要本地一键发版的场景。
   触发时机：用户说"发版"、"publish"、"发布到 npm"、"手动发包"。
-  关联文档：RELEASING.md、.changeset/config.json、scripts/publish.mjs
+  关联文档：RELEASING.md、.changeset/config.json、scripts/publish.mjs、scripts/publish-v5.mjs
 ---
 
 # CallKit 手动发包指南
 
 > 本文档用于 GitHub Actions 不可用或需要本地控制发版流程的场景。
-> 两个包 `@easemob-community/callkit-core` 与 `@easemob-community/callkit-vue3`
+> SDK 4 包 `@easemob-community/callkit-core` 与 `@easemob-community/callkit-vue3`
 > 在 `.changeset/config.json` 中已配置为 `fixed`，**必须保持相同版本号**。
+> SDK 5 V5 包不参与 Changesets fixed 配置，使用独立脚本发布，见第八节。
 
 ---
 
@@ -252,3 +253,30 @@ pnpm add @easemob-community/callkit-vue3@latest
 ```
 
 全部勾选后，方可认为发版流程完成。
+
+---
+
+## 八、SDK 5 V5 包发布
+
+`@easemob-community/callkit-core-v5` 与 `@easemob-community/callkit-vue3-v5` 使用独立版本线，不使用上述 SDK 4 Changesets / `scripts/publish.mjs` 流程。完整说明见 [RELEASING.md](../RELEASING.md#sdk-5-v5-包发布)。
+
+```bash
+# 干净工作区先构建 Core dist，否则 Vue3 测试可能无法解析 Core 包入口
+pnpm run build:core:v5
+
+# 默认 dry-run：执行关联包测试、类型检查、构建、打包和 npm 包校验
+node scripts/publish-v5.mjs --dry-run
+
+# 确认 npm 官方源认证
+npm whoami --registry=https://registry.npmjs.org
+
+# 正式按 Core v5 -> Vue3 v5 顺序发布
+npm_config_registry=https://registry.npmjs.org node scripts/publish-v5.mjs --publish
+```
+
+注意：
+
+- 默认 registry 为镜像源时，必须显式指定 npm 官方源。
+- V5 发布脚本不会自动创建 tag 或推送远端。
+- 发布后通过 `npm view ... --registry=https://registry.npmjs.org` 验证两个版本及 Vue3 的 Core 依赖；元数据短暂 404 时等待同步，不重复发布同一版本。
+- 确认脚本已恢复 `workspace:*`、Git 工作区干净，再提交文档。两包同版时使用单个 `v<version>` tag，随后按需推送 `dev` 和 tag。

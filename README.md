@@ -7,7 +7,7 @@
 - **`@easemob-community/callkit-core`**：框架无关的通话信令核心，管理单聊状态机、群聊会话、信令路由、RTC 指令事件。
 - **`@easemob-community/callkit-vue3`**：Vue3 组件与 Composables，开箱即用的单聊/群聊通话界面。
 
-> **SDK 5 版本**：仓库另提供基于 IM SDK 5（Web）的 `@easemob-community/callkit-vue3-v5`，与本文档的 SDK 4 包 API 不通用，见 [packages/callkit-v5-vue3/README.md](./packages/callkit-v5-vue3/README.md)。
+> **SDK 5 版本**：仓库另提供基于 IM SDK 5 的 `@easemob-community/callkit-core-v5` 与 `@easemob-community/callkit-vue3-v5`，与 SDK 4 包的 API 不通用。Vue3 Web 接入见 [packages/callkit-v5-vue3/README.md](./packages/callkit-v5-vue3/README.md)，UniApp App 接入见 [packages/callkit-uniapp-app/README.md](./packages/callkit-uniapp-app/README.md)。
 
 ---
 
@@ -38,19 +38,27 @@ pnpm add vue easemob-websdk agora-rtc-sdk-ng
 
 ## 📦 安装
 
-### 方式一：从 npm 安装（发布后）
+### SDK 5（V5）
+
+```bash
+pnpm add @easemob-community/callkit-vue3-v5 easemob-websdk@^5 agora-rtc-sdk-ng
+```
+
+### SDK 4
+
+#### 方式一：从 npm 安装
 
 ```bash
 pnpm add @easemob-community/callkit-vue3
 ```
 
-### 方式二：从本地 tgz 文件安装
+#### 方式二：从本地 tgz 文件安装
 
 ```bash
 pnpm add ./@easemob-community/callkit-vue3-2.0.0.tgz
 ```
 
-### 方式三：源码 alias（开发调试）
+#### 方式三：源码 alias（开发调试）
 
 ```typescript
 // vite.config.ts
@@ -168,8 +176,10 @@ import { LogLevel } from '@easemob-community/callkit-vue3'
 
 | 包 | 文档 | 说明 |
 |---|---|---|
-| `@easemob-community/callkit-vue3` | [packages/callkit-vue3/README.md](./packages/callkit-vue3/README.md) | Vue3 组件与 Composables |
-| `@easemob-community/callkit-core` | [packages/callkit-core/README.md](./packages/callkit-core/README.md) | 框架无关信令核心 |
+| `@easemob-community/callkit-vue3` | [packages/callkit-vue3/README.md](./packages/callkit-vue3/README.md) | SDK 4 Vue3 组件与 Composables |
+| `@easemob-community/callkit-core` | [packages/callkit-core/README.md](./packages/callkit-core/README.md) | SDK 4 框架无关信令核心 |
+| `@easemob-community/callkit-vue3-v5` | [packages/callkit-v5-vue3/README.md](./packages/callkit-v5-vue3/README.md) | SDK 5 Vue3 Web 组件与 RTC 适配层 |
+| `@easemob-community/callkit-core-v5` | [packages/callkit-core-v5/README.md](./packages/callkit-core-v5/README.md) | SDK 5 框架无关信令核心 |
 
 ---
 
@@ -190,6 +200,12 @@ pnpm run build:lib
 
 # 仅构建 callkit-core
 pnpm run build:core
+
+# V5 全量测试、类型检查与构建
+pnpm run build:all:v5
+
+# V5 额外生成 Core / Vue3 tgz 到 release/
+pnpm run build:pack:v5
 ```
 
 ---
@@ -199,7 +215,7 @@ pnpm run build:core
 - **[QUICK_START.md](./QUICK_START.md)** — 5 分钟上手指南
 - **[USAGE.md](./USAGE.md)** — 完整的 API 参考、组件 Props、事件、Store、进阶用法
 - **[AGENTS.md](./AGENTS.md)** — 架构说明、实施路线、提交规范
-- **[RELEASING.md](./RELEASING.md)** — 版本发布流程（Changesets + publish.mjs）
+- **[RELEASING.md](./RELEASING.md)** — SDK 4 Changesets 与 SDK 5 V5 独立发布流程
 
 ---
 

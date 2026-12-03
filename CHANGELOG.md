@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+## 0.1.0 (2026-12-03)
+
+### SDK 5 V5 首次发布
+- **`@easemob-community/callkit-core-v5@0.1.0`**：提供框架无关的单聊状态机、群聊会话、信令路由、事件总线与 RTC 适配契约，支持 `easemob-websdk` 5.x。
+- **`@easemob-community/callkit-vue3-v5@0.1.0`**：提供 Vue3 Web 单聊/群聊组件、邀请通知、最小化窗口、设备切换、媒体控制、资料查询与 SDK 5 IM/RTC 适配层。
+- **UniApp App / UniApp X**：提供 SDK 5 IM 适配、Core 桥接、通话 UI 与 Agora 原生 RTC 插件，复用同一个 Core v5。
+- **工程化**：新增 V5 统一测试、类型检查、构建、tgz 打包与独立发布脚本；修复账号切换及通话资源生命周期竞态。
+
+### 自动化验证
+- Core v5：153 项测试通过。
+- Vue3 v5：103 项测试通过。
+- UniApp App：181 项测试通过；关联包类型检查、构建与 npm dry-run 通过。
+
 ## 2.0.0 (2026-06-17)
 
 ### ⚠️ Breaking Changes

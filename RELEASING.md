@@ -1,6 +1,6 @@
 # 发布流程
 
-本项目使用 [Changesets](https://github.com/changesets/changesets) 管理版本和 CHANGELOG，结合 `scripts/publish.mjs` 完成实际发布。
+本项目的 SDK 4 包使用 [Changesets](https://github.com/changesets/changesets) 管理版本和 CHANGELOG，结合 `scripts/publish.mjs` 完成实际发布。SDK 5 V5 包使用独立版本线与 `scripts/publish-v5.mjs`，详见文末「SDK 5 V5 包发布」。
 
 ## 开发阶段
 
@@ -132,3 +132,65 @@ pnpm run release -- --dry-run
    ```bash
    pnpm add @easemob-community/callkit-vue3
    ```
+
+---
+
+## SDK 5 V5 包发布
+
+适用包：
+
+- `@easemob-community/callkit-core-v5`
+- `@easemob-community/callkit-vue3-v5`
+
+V5 使用独立版本线，不纳入 SDK 4 的 Changesets fixed 配置。`scripts/publish-v5.mjs` 默认只执行 dry-run，不会自动创建 Git tag 或推送远端。
+
+### 1. 发布前准备
+
+```bash
+pnpm install --frozen-lockfile
+
+# 干净工作区先构建 Core，供 Vue3 测试通过包入口解析 Core dist
+pnpm run build:core:v5
+
+npm login --registry=https://registry.npmjs.org
+npm whoami --registry=https://registry.npmjs.org
+```
+
+如果本机默认 registry 是镜像源，正式发布时必须显式指定 `https://registry.npmjs.org`，不要发布到镜像源。
+
+### 2. 完整 dry-run
+
+```bash
+pnpm run release:v5
+# 等价于：node scripts/publish-v5.mjs --dry-run
+```
+
+dry-run 会执行 Core、Vue3、UniApp App 的测试与类型检查、UniApp X 类型检查、V5 统一构建、UniApp 插件组包、Core/Vue3 tgz 打包及 npm publish 包校验。任何门禁失败都不会进入后续发布步骤。
+
+### 3. 正式发布
+
+```bash
+npm_config_registry=https://registry.npmjs.org node scripts/publish-v5.mjs --publish
+```
+
+脚本按 **Core v5 → Vue3 v5** 的顺序发布，并临时把 Vue3 的 `workspace:*` 依赖替换为 Core 实际版本；结束后自动恢复 `workspace:*`。脚本不创建 tag，也不执行 `git push`。
+
+### 4. 发布后验证
+
+```bash
+npm view @easemob-community/callkit-core-v5 version --registry=https://registry.npmjs.org
+npm view @easemob-community/callkit-vue3-v5 version --registry=https://registry.npmjs.org
+npm view @easemob-community/callkit-vue3-v5 dependencies.@easemob-community/callkit-core-v5 --registry=https://registry.npmjs.org
+```
+
+npm 返回成功但元数据短暂 404 时，应等待官方源处理后重试，不要重复发布同一版本。确认版本可见后，再检查 Git 工作区干净且 `workspace:*` 已恢复。
+
+### 5. 文档、提交与 tag
+
+发布记录补充到 `CHANGELOG.md`，并同步根 README 与相关接入文档。文档提交后，两包同版发布沿用仓库单 tag 规范：
+
+```bash
+git tag -a v<version> -m "release: callkit v5 <version>"
+git push origin dev
+git push origin v<version>
+```
