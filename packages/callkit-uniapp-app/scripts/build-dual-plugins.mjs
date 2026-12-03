@@ -1,0 +1,156 @@
+import { createHash } from 'node:crypto'
+import { existsSync } from 'node:fs'
+import { cp, mkdir, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+const packageRoot = fileURLToPath(new URL('../', import.meta.url))
+const sourceDir = path.join(packageRoot, 'uni_modules/em-callkit-app')
+const releaseDir = path.join(packageRoot, 'release')
+const shouldSyncX = process.argv.includes('--sync-x')
+
+async function readJson(filePath) {
+  return JSON.parse(await readFile(filePath, 'utf8'))
+}
+
+async function listFiles(dir, base = dir) {
+  if (!existsSync(dir)) return []
+  const entries = await readdir(dir, { withFileTypes: true })
+  const files = []
+  for (const entry of entries) {
+    const absolute = path.join(dir, entry.name)
+    if (entry.isDirectory()) files.push(...await listFiles(absolute, base))
+    else files.push(path.relative(base, absolute))
+  }
+  return files.sort()
+}
+
+async function copyTree(relative, destinationDir, accept = () => true) {
+  const source = path.join(sourceDir, relative)
+  if (!existsSync(source)) return
+  const stat = await readdir(path.dirname(source), { withFileTypes: true })
+  const entry = stat.find(item => item.name === path.basename(source))
+  if (entry?.isFile()) {
+    if (!accept(relative)) return
+    const target = path.join(destinationDir, relative)
+    await mkdir(path.dirname(target), { recursive: true })
+    await cp(source, target)
+    return
+  }
+  const files = await listFiles(source, sourceDir)
+  for (const file of files) {
+    if (!accept(file)) continue
+    const target = path.join(destinationDir, file)
+    await mkdir(path.dirname(target), { recursive: true })
+    await cp(path.join(sourceDir, file), target)
+  }
+}
+
+function isPublicSource(file) {
+  return !file.endsWith('.test.ts') && !file.endsWith('.DS_Store')
+}
+
+async function buildPlugin({ id, extension, manifest, platformDir }) {
+  const targetDir = path.join(releaseDir, id)
+  await rm(targetDir, { recursive: true, force: true })
+  await mkdir(targetDir, { recursive: true })
+
+  await copyTree('index.ts', targetDir)
+  await copyTree('src', targetDir, isPublicSource)
+  await copyTree('static', targetDir, isPublicSource)
+  await copyTree('components', targetDir, file => isPublicSource(file) && file.endsWith(extension))
+  await copyTree(platformDir, targetDir, isPublicSource)
+  await writeFile(path.join(targetDir, 'package.json'), `${JSON.stringify(manifest, null, 2)}\n`)
+
+  const readmeSource = id === 'em-callkit-app' ? 'README.md' : 'README.x.md'
+  await cp(path.join(sourceDir, readmeSource), path.join(targetDir, 'README.md'))
+  return targetDir
+}
+
+async function hashEntry(root, relative) {
+  const absolute = path.join(root, relative)
+  if (!existsSync(absolute)) return null
+  const info = await stat(absolute)
+  const hash = createHash('sha256')
+  if (info.isFile()) {
+    hash.update(relative)
+    hash.update(await readFile(absolute))
+    return hash.digest('hex')
+  }
+  const files = await listFiles(absolute)
+  for (const file of files) {
+    hash.update(file)
+    hash.update(await readFile(path.join(absolute, file)))
+  }
+  return hash.digest('hex')
+}
+
+async function validatePackage(targetDir, id) {
+  const files = await listFiles(targetDir)
+  if (!files.includes('package.json')) throw new Error(`${id} 缺少 package.json`)
+  if (!files.includes('README.md')) throw new Error(`${id} 缺少 README.md`)
+  if (files.some(file => file.endsWith('.DS_Store') || file.includes('unpackage'))) {
+    throw new Error(`${id} 包含缓存或系统文件`)
+  }
+  if (id === 'em-callkit-app-x' && files.some(file => file.endsWith('.nvue') || file.startsWith('mixins/'))) {
+    throw new Error('x 包不得包含 nvue 或 mixin')
+  }
+
+  const textExtensions = new Set(['.ts', '.js', '.json', '.nvue', '.uvue', '.md'])
+  for (const file of files) {
+    if (!textExtensions.has(path.extname(file))) continue
+    const content = await readFile(path.join(targetDir, file), 'utf8')
+    if (content.includes('/Users/')) throw new Error(`${id}/${file} 包含本机绝对路径`)
+    if (id === 'em-callkit-app' && content.includes('em-agora-rtc-uts-x')) {
+      throw new Error(`传统包 ${file} 包含 x RTC 引用`)
+    }
+    if (id === 'em-callkit-app-x' && /em-agora-rtc-uts(?:\/index|\/session|['"])/.test(content)) {
+      throw new Error(`x 包 ${file} 包含传统 RTC 引用`)
+    }
+  }
+
+  const manifest = await readJson(path.join(targetDir, 'package.json'))
+  const expectedDependency = id === 'em-callkit-app' ? 'em-agora-rtc-uts' : 'em-agora-rtc-uts-x'
+  const dependencies = manifest.uni_modules?.dependencies
+  if (JSON.stringify(dependencies) !== JSON.stringify([expectedDependency])) {
+    throw new Error(`${id} RTC 依赖声明错误`)
+  }
+  return files.length
+}
+
+const classicManifest = await readJson(path.join(sourceDir, 'package.json'))
+const xManifest = await readJson(path.join(packageRoot, 'scripts/plugin-manifests/em-callkit-app-x.json'))
+
+await mkdir(releaseDir, { recursive: true })
+const classicDir = await buildPlugin({
+  id: 'em-callkit-app',
+  extension: '.nvue',
+  manifest: classicManifest,
+  platformDir: 'mixins'
+})
+const xDir = await buildPlugin({
+  id: 'em-callkit-app-x',
+  extension: '.uvue',
+  manifest: xManifest,
+  platformDir: 'composables'
+})
+
+for (const commonEntry of ['index.ts', 'src', 'static']) {
+  const classicHash = await hashEntry(classicDir, commonEntry)
+  const xHash = await hashEntry(xDir, commonEntry)
+  if (classicHash !== xHash) throw new Error(`${commonEntry} 公共文件不一致`)
+}
+
+const classicCount = await validatePackage(classicDir, 'em-callkit-app')
+const xCount = await validatePackage(xDir, 'em-callkit-app-x')
+
+if (shouldSyncX) {
+  const target = path.resolve(packageRoot, '../callkit-uniappX-app/uni_modules/em-callkit-app-x')
+  await rm(target, { recursive: true, force: true })
+  await mkdir(path.dirname(target), { recursive: true })
+  await cp(xDir, target, { recursive: true })
+  console.log(`已同步 ${target}`)
+}
+
+console.log(`组包完成：em-callkit-app ${classicCount} 个文件，em-callkit-app-x ${xCount} 个文件`)
+console.log(`发布目录：${releaseDir}`)

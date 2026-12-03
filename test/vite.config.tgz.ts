@@ -10,7 +10,7 @@ import { readFileSync } from 'fs'
 const corePkg = JSON.parse(readFileSync(resolve(__dirname, '../packages/callkit-core/package.json'), 'utf-8'))
 
 // tgz 包模式：使用打包后的 .tgz 文件作为依赖
-// 需要在 test 目录下安装 tgz 包：pnpm add ../release/easemob-community-callkit-vue3-2.1.2.tgz
+// 需要在 test 目录下安装 tgz 包：pnpm run switch:tgz
 export default defineConfig({
   plugins: [vue()],
   root: '.',

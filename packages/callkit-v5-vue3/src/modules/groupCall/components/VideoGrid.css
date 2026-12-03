@@ -1,0 +1,58 @@
+.group-video-grid {
+  display: grid;
+  gap: 10px;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  grid-auto-rows: minmax(0, 1fr);
+  padding: 12px;
+  box-sizing: border-box;
+}
+
+.group-video-grid.count-1 {
+  grid-template-columns: 1fr;
+}
+
+.group-video-grid.count-2 {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.group-video-grid.count-3,
+.group-video-grid.count-4 {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-rows: repeat(2, minmax(0, 1fr));
+}
+
+.group-video-grid.count-5,
+.group-video-grid.count-6 {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-rows: repeat(2, minmax(0, 1fr));
+}
+
+.group-video-grid.count-7,
+.group-video-grid.count-8,
+.group-video-grid.count-9 {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-rows: repeat(3, minmax(0, 1fr));
+}
+
+.group-video-grid.count-many {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-auto-rows: minmax(110px, 1fr);
+}
+
+.group-video-grid .grid-item {
+  min-width: 0;
+  min-height: 0;
+  cursor: pointer;
+}
+
+.group-video-grid-empty {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+  color: rgba(255, 255, 255, 0.6);
+  font-size: 14px;
+}

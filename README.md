@@ -7,6 +7,8 @@
 - **`@easemob-community/callkit-core`**：框架无关的通话信令核心，管理单聊状态机、群聊会话、信令路由、RTC 指令事件。
 - **`@easemob-community/callkit-vue3`**：Vue3 组件与 Composables，开箱即用的单聊/群聊通话界面。
 
+> **SDK 5 版本**：仓库另提供基于 IM SDK 5（Web）的 `@easemob-community/callkit-vue3-v5`，与本文档的 SDK 4 包 API 不通用，见 [packages/callkit-v5-vue3/README.md](./packages/callkit-v5-vue3/README.md)。
+
 ---
 
 ## ✨ 特性

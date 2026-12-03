@@ -1,0 +1,64 @@
+{
+  "name": "em-callkit-app-x",
+  "id": "em-callkit-app-x",
+  "displayName": "环信 CallKit SDK5 UniApp x",
+  "version": "0.2.0",
+  "description": "环信 CallKit UniApp x Android/iOS 适配插件，支持标准模式与蒸汽模式，基于 easemob-websdk 5.x 与 em-agora-rtc-uts-x",
+  "keywords": [
+    "easemob",
+    "callkit",
+    "sdk5",
+    "uniapp-x",
+    "vapor",
+    "agora",
+    "audio-call",
+    "video-call"
+  ],
+  "license": "MIT",
+  "author": "Easemob",
+  "repository": "https://github.com/Easemob-Community/easemob-uikit-callkit/tree/feat/callkit-sdk-5.0/packages/callkit-uniappX-app",
+  "engines": {
+    "HBuilderX": "^5.34",
+    "uni-app-x": "^5.34",
+    "uni-app": ""
+  },
+  "peerDependencies": {
+    "easemob-websdk": "^5.0.0",
+    "@easemob-community/callkit-core-v5": "^0.1.0"
+  },
+  "uni_modules": {
+    "dependencies": [
+      "em-agora-rtc-uts-x"
+    ],
+    "encrypt": [],
+    "platforms": {
+      "client": {
+        "uni-app-x": {
+          "app": {
+            "android": {
+              "minVersion": "21"
+            },
+            "ios": {
+              "minVersion": "16"
+            },
+            "harmony": "x"
+          },
+          "web": {
+            "chrome": "-",
+            "safari": "-"
+          },
+          "mp": {
+            "weixin": "-"
+          }
+        }
+      }
+    }
+  },
+  "dcloudext": {
+    "type": "component",
+    "vapor": "√",
+    "darkmode": "x",
+    "i18n": "x",
+    "widescreen": "x"
+  }
+}
