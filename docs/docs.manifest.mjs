@@ -1,53 +1,60 @@
-// 音视频 CallKit 对外文档清单：source（callkit 仓库内路径）→ to（community-docs 站点路径）。
-// 新增公开页统一在 pages 中显式声明（白名单机制），禁止直接同步工程内部研发文档。
-export const pages = [
-  { source: 'docs/HOME.md', to: 'callkit/index.md', sidebar: false },
+const fileList = [
+  'index.md',
 
-  // 指南与选型
-  { source: 'docs/GUIDE-OVERVIEW.md', to: 'callkit/guide/overview.md', group: '开始与选型', text: '方案总览与端选型' },
-  { source: 'docs/GUIDE-ARCHITECTURE.md', to: 'callkit/guide/architecture.md', group: '开始与选型', text: '核心架构与跨端互通' },
-  { source: 'docs/GUIDE-AGENT-SKILLS.md', to: 'callkit/guide/agent-skills.md', group: '开始与选型', text: 'AI 辅助接入（Skills）' },
-  { source: 'docs/CHANGELOG.md', to: 'callkit/guide/changelog.md', group: '更新日志', text: '查看更新日志' },
+  // 指南
+  'guide/quickstart.md',
+  'guide/quickstart-uniapp-x.md',
+  'guide/quickstart-uniapp.md',
+  'guide/data-model.md',
+  'guide/calling.md',
+  'guide/advanced.md',
+  'guide/ai-integration.md',
+  'guide/theme.md',
+  'guide/native-adaptation.md',
+  'guide/changelog.md',
 
-  // Vue 3 (Web)
-  { source: 'docs/VUE3-QUICKSTART.md', to: 'callkit/vue3/quickstart.md', group: 'Vue 3 (Web)', text: '快速开始' },
-  { source: 'docs/VUE3-CALLING.md', to: 'callkit/vue3/calling.md', group: 'Vue 3 (Web)', text: '发起与管理通话' },
-  { source: 'docs/VUE3-COMPONENTS.md', to: 'callkit/vue3/components.md', group: 'Vue 3 (Web)', text: '组件参考' },
-  { source: 'docs/VUE3-API.md', to: 'callkit/vue3/api.md', group: 'Vue 3 (Web)', text: 'Composables 与事件' },
+  // 组件
+  'components/provider.md',
+  'components/stores.md',
+  'components/single-call.md',
+  'components/group-call.md',
+  'components/invitation-notification.md',
+  'components/device-selector.md',
+  'components/mini-window.md',
+  'components/em-call-stage.md',
+  'components/agora-call-one-to-one.md',
+  'components/agora-call-group.md',
+  'components/em-call-video-view.md',
 
-  // uni-app x (App)
-  { source: 'docs/UNIAPPX-QUICKSTART.md', to: 'callkit/uniapp-x/quickstart.md', group: 'uni-app x (App)', text: '快速开始' },
-  { source: 'docs/UNIAPPX-HOST-MODES.md', to: 'callkit/uniapp-x/host-modes.md', group: 'uni-app x (App)', text: '宿主接入与 IM 复用' },
-  { source: 'docs/UNIAPPX-CALL-PAGE.md', to: 'callkit/uniapp-x/call-page.md', group: 'uni-app x (App)', text: '通话页与事件桥' },
-  { source: 'docs/UNIAPPX-API-NATIVE.md', to: 'callkit/uniapp-x/api-native.md', group: 'uni-app x (App)', text: 'API、原生约束与排错' },
-
-  // uni-app (App)
-  { source: 'docs/UNIAPP-QUICKSTART.md', to: 'callkit/uniapp-app/quickstart.md', group: 'uni-app (App)', text: '快速开始' },
-  { source: 'docs/UNIAPP-HOST-MODES.md', to: 'callkit/uniapp-app/host-modes.md', group: 'uni-app (App)', text: '宿主接入与 IM 复用' },
-  { source: 'docs/UNIAPP-CALL-PAGE.md', to: 'callkit/uniapp-app/call-page.md', group: 'uni-app (App)', text: '.nvue 通话页与通信' },
-  { source: 'docs/UNIAPP-TROUBLESHOOTING.md', to: 'callkit/uniapp-app/troubleshooting.md', group: 'uni-app (App)', text: '权限、自定义基座与排错' },
+  // API
+  'api/index.md',
+  'api/components.md',
+  'api/configuration.md',
+  'api/composables/index.md',
+  'api/composables/use-callkit.md',
+  'api/composables/use-callkit-events.md',
+  'api/composables/use-media-devices.md',
+  'api/composables/use-callkit-core.md',
+  'api/host/index.md',
+  'api/host/create-callkit-host.md',
+  'api/host/create-uniapp-app-callkit.md',
+  'api/host/attach-call-stage-host.md',
+  'api/stores/index.md',
+  'api/stores/use-single-call-store.md',
+  'api/stores/use-group-call-store.md',
+  'api/stores/use-global-call-store.md',
+  'api/types/index.md',
+  'api/types/constants.md',
+  'api/types/call-state.md',
+  'api/types/profiles.md',
 ]
-
-function sidebarLink(page) {
-  if (page.to.endsWith('/index.md')) return `/${page.to.slice(0, -'index.md'.length)}`
-  return `/${page.to.replace(/\.md$/, '')}`
-}
-
-const sidebarGroups = []
-for (const page of pages) {
-  if (page.sidebar !== false && page.group != null) {
-    let group = sidebarGroups.find(item => item.text === page.group)
-    if (group == null) {
-      group = { text: page.group, items: [] }
-      sidebarGroups.push(group)
-    }
-    group.items.push({ text: page.text, link: sidebarLink(page) })
-  }
-}
 
 export default {
   product: 'callkit',
-  entries: pages.map(page => ({ from: page.source, to: page.to })),
+  entries: fileList.map(file => ({
+    from: `docs/${file}`,
+    to: `callkit/${file}`,
+  })),
   versionFiles: {
     vue3: 'packages/callkit-v5-vue3/package.json',
     core: 'packages/callkit-core-v5/package.json',
@@ -58,36 +65,122 @@ export default {
     themeConfig: {
       nav: [
         { text: '首页', link: '/callkit/', activeMatch: '^/callkit/$' },
-        { text: '更新日志', link: '/callkit/guide/changelog', activeMatch: '^/callkit/guide/changelog' },
+        { text: '指南', link: '/callkit/guide/quickstart', activeMatch: '^/callkit/guide/' },
+        { text: '组件', link: '/callkit/components/provider', activeMatch: '^/callkit/components/' },
+        { text: 'API', link: '/callkit/api/', activeMatch: '^/callkit/api/' },
         { text: 'GitHub', link: 'https://github.com/Easemob-Community/easemob-uikit-callkit' },
       ],
       sidebar: {
-        '/callkit/': sidebarGroups,
+        '/callkit/guide/': [
+          {
+            text: '开始',
+            items: [
+              { text: '快速开始（Vue 3 Web）', link: '/callkit/guide/quickstart' },
+              { text: 'uni-app x 接入', link: '/callkit/guide/quickstart-uniapp-x' },
+              { text: '传统 uni-app 接入', link: '/callkit/guide/quickstart-uniapp' },
+            ],
+          },
+          {
+            text: '功能指南',
+            items: [
+              { text: '术语与架构模型', link: '/callkit/guide/data-model' },
+              { text: '单聊与群聊通话', link: '/callkit/guide/calling' },
+              { text: '连接复用与事件桥', link: '/callkit/guide/advanced' },
+              { text: 'AI 集成（Skills）', link: '/callkit/guide/ai-integration' },
+            ],
+          },
+          {
+            text: '设计系统',
+            items: [
+              { text: '主题与窗口定制', link: '/callkit/guide/theme' },
+            ],
+          },
+          {
+            text: '平台适配',
+            items: [
+              { text: '原生权限与自定义基座', link: '/callkit/guide/native-adaptation' },
+            ],
+          },
+          {
+            text: '更新日志',
+            items: [
+              { text: '查看更新日志', link: '/callkit/guide/changelog' },
+            ],
+          },
+        ],
+        '/callkit/components/': [
+          { text: 'Provider 全局配置', link: '/callkit/components/provider' },
+          { text: 'Store 状态管理', link: '/callkit/components/stores' },
+          {
+            text: 'Web 通话组件',
+            collapsed: false,
+            items: [
+              { text: 'SingleCall 单聊窗口', link: '/callkit/components/single-call' },
+              { text: 'GroupCall 群聊窗口', link: '/callkit/components/group-call' },
+              { text: 'InvitationNotification 来电通知', link: '/callkit/components/invitation-notification' },
+              { text: 'DeviceSelector 设备选择', link: '/callkit/components/device-selector' },
+              { text: 'MiniWindow 最小化窗口', link: '/callkit/components/mini-window' },
+            ],
+          },
+          {
+            text: 'App 舞台组件',
+            collapsed: false,
+            items: [
+              { text: 'EmCallStage 通话舞台', link: '/callkit/components/em-call-stage' },
+              { text: 'AgoraCallOneToOne 单聊视图', link: '/callkit/components/agora-call-one-to-one' },
+              { text: 'AgoraCallGroup 群聊网格', link: '/callkit/components/agora-call-group' },
+              { text: 'EmCallVideoView 原生视频', link: '/callkit/components/em-call-video-view' },
+            ],
+          },
+        ],
+        '/callkit/api/': [
+          { text: 'API 总览', link: '/callkit/api/' },
+          { text: '组件 Components', link: '/callkit/api/components' },
+          {
+            text: 'Composables',
+            items: [
+              { text: '分类总览', link: '/callkit/api/composables/' },
+              { text: 'useCallKit', link: '/callkit/api/composables/use-callkit' },
+              { text: 'useCallKitEvents', link: '/callkit/api/composables/use-callkit-events' },
+              { text: 'useMediaDevices', link: '/callkit/api/composables/use-media-devices' },
+              { text: 'useCallKitCore', link: '/callkit/api/composables/use-callkit-core' },
+            ],
+          },
+          {
+            text: 'App Host API',
+            items: [
+              { text: '分类总览', link: '/callkit/api/host/' },
+              { text: 'createCallKitHost', link: '/callkit/api/host/create-callkit-host' },
+              { text: 'createUniappAppCallKit', link: '/callkit/api/host/create-uniapp-app-callkit' },
+              { text: 'attachCallStageHost', link: '/callkit/api/host/attach-call-stage-host' },
+            ],
+          },
+          {
+            text: 'Stores',
+            items: [
+              { text: '分类总览', link: '/callkit/api/stores/' },
+              { text: 'useSingleCallStore', link: '/callkit/api/stores/use-single-call-store' },
+              { text: 'useGroupCallStore', link: '/callkit/api/stores/use-group-call-store' },
+              { text: 'useGlobalCallStore', link: '/callkit/api/stores/use-global-call-store' },
+            ],
+          },
+          {
+            text: 'Types & Constants',
+            items: [
+              { text: '分类总览', link: '/callkit/api/types/' },
+              { text: '通话类型与枚举常量', link: '/callkit/api/types/constants' },
+              { text: '通话状态与舞台快照', link: '/callkit/api/types/call-state' },
+              { text: '用户与群组资料类型', link: '/callkit/api/types/profiles' },
+            ],
+          },
+          { text: '配置 Configuration', link: '/callkit/api/configuration' },
+        ],
       },
       editLink: {
         pattern: ({ relativePath }) => {
-          const sourcePath = {
-            'callkit/index.md': 'docs/HOME.md',
-            'callkit/guide/overview.md': 'docs/GUIDE-OVERVIEW.md',
-            'callkit/guide/architecture.md': 'docs/GUIDE-ARCHITECTURE.md',
-            'callkit/guide/agent-skills.md': 'docs/GUIDE-AGENT-SKILLS.md',
-            'callkit/guide/changelog.md': 'docs/CHANGELOG.md',
-            'callkit/vue3/quickstart.md': 'docs/VUE3-QUICKSTART.md',
-            'callkit/vue3/calling.md': 'docs/VUE3-CALLING.md',
-            'callkit/vue3/components.md': 'docs/VUE3-COMPONENTS.md',
-            'callkit/vue3/api.md': 'docs/VUE3-API.md',
-            'callkit/uniapp-x/quickstart.md': 'docs/UNIAPPX-QUICKSTART.md',
-            'callkit/uniapp-x/host-modes.md': 'docs/UNIAPPX-HOST-MODES.md',
-            'callkit/uniapp-x/call-page.md': 'docs/UNIAPPX-CALL-PAGE.md',
-            'callkit/uniapp-x/api-native.md': 'docs/UNIAPPX-API-NATIVE.md',
-            'callkit/uniapp-app/quickstart.md': 'docs/UNIAPP-QUICKSTART.md',
-            'callkit/uniapp-app/host-modes.md': 'docs/UNIAPP-HOST-MODES.md',
-            'callkit/uniapp-app/call-page.md': 'docs/UNIAPP-CALL-PAGE.md',
-            'callkit/uniapp-app/troubleshooting.md': 'docs/UNIAPP-TROUBLESHOOTING.md',
-          }[relativePath]
-          if (!sourcePath)
+          if (!relativePath.startsWith('callkit/'))
             throw new Error(`No CallKit source mapping for ${relativePath}`)
-          return `https://github.com/Easemob-Community/easemob-uikit-callkit/edit/dev/${sourcePath}`
+          return `https://github.com/Easemob-Community/easemob-uikit-callkit/edit/dev/docs/${relativePath.slice('callkit/'.length)}`
         },
         text: '在 GitHub 上编辑此页',
       },
