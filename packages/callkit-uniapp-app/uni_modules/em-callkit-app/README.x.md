@@ -12,7 +12,7 @@
 | iOS | iOS 16 及以上 |
 | 页面类型 | `.uvue` |
 | 运行方式 | 自定义基座或正式 App 安装包 |
-| CallKit 插件版本 | 1.0.0 |
+| CallKit 插件版本 | 1.0.1 |
 | RTC 依赖版本 | 1.1.0 或兼容的更新版本 |
 
 不支持 H5、小程序、鸿蒙 NEXT、传统 nvue 页面和 Vue 2。插件不包含后台保活、系统来电、PushKit/CallKit、应用被杀后的唤醒或 RTC Token 自动续期。
@@ -103,6 +103,17 @@ await host.inviteCall({
 ```
 
 `createCallKitHost` 会完成 ChatClient 初始化、token 登录、CallKit 创建、通话页中继和自动导航，内部固定使用 `rtcOwnership: 'component'`。宿主不需要再创建 RTC Session，也不需要手工处理 Core 的入房和退房事件。
+
+### 使用 AI 工具一键接入（内置 Skill）
+
+插件包内置了标准 Agent Skill（`skills/em-callkit-app-x-integration/`），适用于 Claude Code、Cursor、Antigravity、Codex 等 AI 编程工具，包含新项目一站式接入与**已有环信 SDK 5 `ChatClient` 实例复用**两种标准模板：
+
+1. **方式一（直接对话指定）**：在 AI 工具中发送指令：
+   > 请阅读 `uni_modules/em-callkit-app-x/skills/em-callkit-app-x-integration/SKILL.md` 并按照其中的步骤帮当前项目接入环信音视频通话。
+2. **方式二（安装为项目级 Skill 自动识别）**：将目录复制到宿主项目根目录的 AI 技能目录：
+   ```bash
+   mkdir -p .agents/skills && cp -R uni_modules/em-callkit-app-x/skills/em-callkit-app-x-integration .agents/skills/
+   ```
 
 ## 5. Host 配置
 

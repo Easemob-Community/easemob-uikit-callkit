@@ -2,7 +2,7 @@
   "name": "em-callkit-app",
   "id": "em-callkit-app",
   "displayName": "环信 CallKit SDK5 App",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "环信 CallKit UniApp Android/iOS 适配插件，基于 easemob-websdk 5.x 与 em-agora-rtc-uts",
   "keywords": [
     "easemob",

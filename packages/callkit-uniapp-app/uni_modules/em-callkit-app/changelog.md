@@ -1,5 +1,11 @@
 # 更新日志
 
+## 1.0.1 (2026-12-08)
+
+- 新增内置 AI 快速接入技能包（`skills/em-callkit-app-integration/`），支持在 Claude Code、Cursor、Antigravity、Codex 等 AI 编程工具中一键完成环境预检、依赖安装、路由注册与原生权限配置
+- 提供两套标准接入代码模板：新项目 `createCallKitHost` 一站式托管模板（`host-standalone.ts`）、已有环信 SDK 5 `ChatClient` 实例复用模板（`host-existing-client.ts`）以及带完整跨上下文事件桥的 `call.nvue` 通话页模板
+- 完善插件 `README.md` 中的 AI 工具一键接入指引
+
 ## 1.0.0 (2026-12-03)
 
 首个发布版本。

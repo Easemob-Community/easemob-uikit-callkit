@@ -47,7 +47,7 @@ uni_modules/
 4. 在 `pages.json` 注册 `/pages/call/call`，可复制验证工程的 `pages/call/call.nvue`。
 5. 制作包含 Agora RTC 的自定义基座或正式安装包。RTC 插件升级后必须重新制作基座。
 
-当前发布清单版本为 1.0.0，配套验证的 RTC Release 为 1.0.1。后续升级以插件市场和 GitHub Release 的实际版本为准。
+当前发布清单版本为 1.0.1，配套验证的 RTC Release 为 1.0.1。后续升级以插件市场和 GitHub Release 的实际版本为准。
 
 ## 快速接入（推荐）
 
@@ -88,6 +88,17 @@ await host.dispose()
 | `onEvent` | 通话事件回调，可做日志/埋点 |
 
 `host` 上还暴露 `core`、`callUi`、`imAdapter`、`fetchGroupMemberIds()`、`primeUserProfiles()`、`markCallPageClosed()`。
+
+### 使用 AI 工具一键接入（内置 Skill）
+
+插件包内置了标准 Agent Skill（`skills/em-callkit-app-integration/`），适用于 Claude Code、Cursor、Antigravity、Codex 等 AI 编程工具，包含新项目一站式接入与**已有环信 SDK 5 `ChatClient` 实例复用**两种标准模板：
+
+1. **方式一（直接对话指定）**：在 AI 工具中发送指令：
+   > 请阅读 `uni_modules/em-callkit-app/skills/em-callkit-app-integration/SKILL.md` 并按照其中的步骤帮当前项目接入环信音视频通话。
+2. **方式二（安装为项目级 Skill 自动识别）**：将目录复制到宿主项目根目录的 AI 技能目录：
+   ```bash
+   mkdir -p .agents/skills && cp -R uni_modules/em-callkit-app/skills/em-callkit-app-integration .agents/skills/
+   ```
 
 ## 自己管 IM 连接（进阶）
 
@@ -299,6 +310,7 @@ Android RTC 插件提供权限声明，但宿主仍需在运行时申请麦克�
 - `index.ts` 与公开 `src/**`。
 - `.nvue` 组件和 `mixins/call-ui.js`。
 - `static/**` 铃声和图标。
+- `skills/em-callkit-app-integration/**` AI 快速接入技能与代码模板。
 - `package.json`、本 README 和公开类型。
 
 不得包含：示例 `pages/`、测试文件、`node_modules`、`unpackage`、`.DS_Store`、本机绝对路径、RTC 插件源码或另一平台的 UI 文件。

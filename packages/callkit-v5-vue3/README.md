@@ -27,6 +27,24 @@ pnpm pack            # 在 packages/callkit-v5-vue3 下执行
 pnpm add ./easemob-community-callkit-vue3-v5-0.1.0.tgz
 ```
 
+### AI 辅助接入（Agent Skill）
+
+本包内置了标准 Agent Skill（`callkit-vue3-v5-integration`），安装依赖后可在业务项目根目录一键同步到 AI 编程助手（Antigravity / Claude Code / Cursor / Codex / Qoder）：
+
+```bash
+# 默认安装到 .agents/skills/callkit-vue3-v5-integration
+npx callkit-v5-skill
+
+# 或指定目标目录（支持 --claude / --cursor / --qoder / --all / --target <dir>）
+npx callkit-v5-skill --all
+```
+
+也可以在安装 npm 包前直接从仓库拉取该 Skill：
+
+```bash
+npx skills add Easemob-Community/easemob-uikit-callkit --skill callkit-vue3-v5-integration
+```
+
 ---
 
 ## 快速开始
