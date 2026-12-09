@@ -21,5 +21,10 @@
     "types": ["vitest/globals"]
   },
   "include": ["uni_modules/**/*.ts", "common/**/*.ts"],
-  "exclude": ["node_modules", "uni_modules/em-callkit-app/composables/**/*.ts"]
+  "exclude": [
+    "node_modules",
+    "release",
+    "uni_modules/em-callkit-app/composables/**/*.ts",
+    "uni_modules/em-callkit-app/skills/**/*.ts"
+  ]
 }

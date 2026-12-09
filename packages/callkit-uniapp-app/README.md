@@ -47,7 +47,7 @@
 
 传统验证工程当前使用：
 
-- `em-callkit-app` 1.0.0。
+- `em-callkit-app` 1.0.1。
 - `em-agora-rtc-uts` 1.0.1。
 - `easemob-websdk` 5.x。
 - `@easemob-community/callkit-core-v5` 0.1.x。
@@ -72,6 +72,7 @@ callkit-uniapp-app/
 │   ├── composables/useCallUi.ts      # UniApp X UI 会话入口
 │   ├── mixins/call-ui.js             # 传统 UniApp UI 会话入口
 │   ├── src/                          # 共享 IM、Core、Host、UI Bridge
+│   ├── skills/                       # 两端内置 AI 快速接入 Skill 与代码模板
 │   ├── static/                       # 铃声和图标
 │   ├── README.md                     # 传统插件用户说明
 │   ├── README.x.md                   # UniApp X 插件用户说明源

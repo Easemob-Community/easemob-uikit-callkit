@@ -15,10 +15,16 @@
       "import": "./dist/style.css",
       "default": "./dist/style.css"
     },
-    "./dist/*": "./dist/*"
+    "./dist/*": "./dist/*",
+    "./skills/*": "./skills/*"
+  },
+  "bin": {
+    "callkit-v5-skill": "./bin/install-skill.mjs"
   },
   "files": [
-    "dist"
+    "dist",
+    "skills",
+    "bin/install-skill.mjs"
   ],
   "sideEffects": [
     "**/*.css"

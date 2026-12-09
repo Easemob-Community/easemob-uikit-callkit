@@ -60,6 +60,10 @@ async function buildPlugin({ id, extension, manifest, platformDir }) {
   await copyTree('static', targetDir, isPublicSource)
   await copyTree('components', targetDir, file => isPublicSource(file) && file.endsWith(extension))
   await copyTree(platformDir, targetDir, isPublicSource)
+  const skillDir = id === 'em-callkit-app'
+    ? 'skills/em-callkit-app-integration'
+    : 'skills/em-callkit-app-x-integration'
+  await copyTree(skillDir, targetDir, isPublicSource)
   await writeFile(path.join(targetDir, 'package.json'), `${JSON.stringify(manifest, null, 2)}\n`)
 
   const readmeSource = id === 'em-callkit-app' ? 'README.md' : 'README.x.md'
@@ -96,8 +100,15 @@ async function validatePackage(targetDir, id) {
   if (files.some(file => file.endsWith('.DS_Store') || file.includes('unpackage'))) {
     throw new Error(`${id} 包含缓存或系统文件`)
   }
-  if (id === 'em-callkit-app-x' && files.some(file => file.endsWith('.nvue') || file.startsWith('mixins/'))) {
-    throw new Error('x 包不得包含 nvue 或 mixin')
+  const expectedSkill = id === 'em-callkit-app'
+    ? 'skills/em-callkit-app-integration/SKILL.md'
+    : 'skills/em-callkit-app-x-integration/SKILL.md'
+  if (!files.includes(expectedSkill)) throw new Error(`${id} 缺少 ${expectedSkill}`)
+  if (id === 'em-callkit-app' && files.some(file => file.endsWith('.uvue') || file.startsWith('composables/') || file.startsWith('skills/em-callkit-app-x-'))) {
+    throw new Error('传统包不得包含 uvue、composable 或 x 包 skill')
+  }
+  if (id === 'em-callkit-app-x' && files.some(file => file.endsWith('.nvue') || file.startsWith('mixins/') || file.startsWith('skills/em-callkit-app-integration/'))) {
+    throw new Error('x 包不得包含 nvue、mixin 或传统包 skill')
   }
 
   const textExtensions = new Set(['.ts', '.js', '.json', '.nvue', '.uvue', '.md'])

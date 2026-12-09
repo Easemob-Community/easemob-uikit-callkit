@@ -1,0 +1,278 @@
+<template>
+	<view class="page">
+		<!--
+			通话页只接收纯 JSON 快照并回传动作，不接触任何 SDK/Host 实例。
+			nvue 页面与 vue 页面处于两个独立 JS 上下文，模块级单例不共享，
+			必须由宿主通过 uni.$emit('em-callkit:view') 推送状态、uni.$emit('em-callkit:action') 回传动作。
+		-->
+		<view v-if="view.visible" class="stage-wrap" :style="stageStyle">
+			<em-call-stage :view="view" :theme="theme" @accept="onAccept" @refuse="onRefuse" @hangup="onHangup"
+				@audio-changed="onAudioChanged" @video-changed="onVideoChanged" @media-command-failed="onMediaCommandFailed"
+				@rtc-report="onRtcReport" @error="onError" />
+		</view>
+
+		<view v-else class="fallback">
+			<text class="fallback-title">{{ failure ? '通话页无法打开' : '正在准备通话…' }}</text>
+			<text v-if="failure" class="fallback-tip">{{ failure }}</text>
+			<view v-if="failure" class="fallback-btn" @click="goBack">
+				<text class="fallback-btn-text">返回</text>
+			</view>
+		</view>
+	</view>
+</template>
+
+<script>
+// nvue 不支持 TypeScript，此处使用纯 JS 并显式导入 .nvue 组件，避免 easycom 漏扫
+import EmCallStage from '@/uni_modules/em-callkit-app/components/em-call-stage/em-call-stage.nvue'
+
+const VIEW_EVENT = 'em-callkit:view'
+const ACTION_EVENT = 'em-callkit:action'
+
+function emptyView() {
+	return {
+		visible: false,
+		callId: '',
+		appId: '',
+		channelName: '',
+		token: '',
+		uid: 0,
+		mediaType: 'audio',
+		callDirection: 'outgoing',
+		ringing: false,
+		shouldJoin: false,
+		groupMode: false,
+		groupId: '',
+		groupName: '',
+		remoteName: '',
+		remoteAvatar: '',
+		groupParticipants: [],
+		groupRtcProfiles: {},
+		groupWaiting: false,
+		initialAudioMuted: false,
+		initialVideoMuted: false,
+		audioMuted: false,
+		videoMuted: false,
+		audioCommandId: 0,
+		videoCommandId: 0
+	}
+}
+
+export default {
+	components: { EmCallStage },
+	data() {
+		return {
+			view: emptyView(),
+			failure: '',
+			safeTop: 0,
+			pageCallId: '',
+			closing: false,
+			ending: false,
+			closedReported: false,
+			readyTimer: null,
+			theme: {
+				backgroundColor: '#0b0b0f',
+				textColor: '#ffffff',
+				mutedTextColor: 'rgba(255, 255, 255, 0.72)',
+				accentColor: '#4d7cfe',
+				dangerColor: '#ff3b30',
+				placeholderBackgroundColor: '#1b1e25'
+			}
+		}
+	},
+	computed: {
+		stageStyle() {
+			return { paddingTop: this.safeTop + 'px' }
+		}
+	},
+	watch: {
+		'view.visible'(next) {
+			if (!next) this.finish()
+		}
+	},
+	onLoad() {
+		// #ifdef APP-PLUS
+		plus.navigator.setStatusBarStyle('light')
+		// #endif
+		try {
+			const info = uni.getSystemInfoSync()
+			this.safeTop = Number(info && info.statusBarHeight) || 0
+		} catch (error) {
+			this.safeTop = 0
+		}
+
+		uni.$on(VIEW_EVENT, this.handleView)
+		this.sendAction('ready')
+
+		this.readyTimer = setTimeout(() => {
+			if (!this.view.visible && !this.failure) {
+				this.failure = '宿主未推送通话数据，请确认已初始化 CallKit 并挂载 attachCallStageHost'
+			}
+		}, 3000)
+	},
+	onBackPress() {
+		if (!this.view.visible) return false
+		this.endCall('back')
+		return true
+	},
+	onUnload() {
+		this.clearReadyTimer()
+		uni.$off(VIEW_EVENT, this.handleView)
+		this.closing = true
+		this.reportClosed()
+		// #ifdef APP-PLUS
+		plus.navigator.setStatusBarStyle('dark')
+		// #endif
+	},
+	methods: {
+		handleView(next) {
+			if (this.closing || !next || typeof next !== 'object') return
+			if (this.pageCallId) {
+				if (next.callId && next.callId !== this.pageCallId) return
+				if (next.visible && next.callId !== this.pageCallId) return
+			} else if (next.visible) {
+				if (typeof next.callId !== 'string' || !next.callId) return
+				this.pageCallId = next.callId
+			}
+			this.view = next
+			if (next.visible) {
+				this.failure = ''
+				this.clearReadyTimer()
+			} else if (this.pageCallId) {
+				this.finish()
+			}
+		},
+		sendAction(type, payload = {}) {
+			if (type === 'ready') {
+				if (!this.closing) uni.$emit(ACTION_EVENT, { type })
+				return
+			}
+			if (!this.pageCallId || (payload.callId && payload.callId !== this.pageCallId)) return
+			if (type !== 'closed' && (this.closing || this.ending)) return
+			if (type === 'refuse' || type === 'hangup' || type === 'back') this.ending = true
+			uni.$emit(ACTION_EVENT, { ...payload, type, callId: this.pageCallId })
+		},
+		endCall(type, payload = {}) {
+			if (this.closing || this.ending || !this.pageCallId || (payload.callId && payload.callId !== this.pageCallId)) return
+			this.sendAction(type, payload)
+		},
+		reportClosed() {
+			if (this.closedReported) return
+			this.closedReported = true
+			this.sendAction('closed')
+		},
+		clearReadyTimer() {
+			if (this.readyTimer) {
+				clearTimeout(this.readyTimer)
+				this.readyTimer = null
+			}
+		},
+		onAccept(payload) {
+			this.sendAction('accept', payload || {})
+		},
+		onRefuse(payload) {
+			this.endCall('refuse', payload || {})
+		},
+		onHangup(payload) {
+			this.endCall('hangup', payload || {})
+		},
+		onAudioChanged(payload) {
+			const commandId = Number(payload && payload.commandId) || 0
+			this.sendAction('audio-muted', {
+				muted: Boolean(payload && payload.muted),
+				...(commandId > 0 ? { commandId } : {})
+			})
+		},
+		onVideoChanged(payload) {
+			const commandId = Number(payload && payload.commandId) || 0
+			this.sendAction('video-muted', {
+				muted: Boolean(payload && payload.muted),
+				...(commandId > 0 ? { commandId } : {})
+			})
+		},
+		onMediaCommandFailed(payload) {
+			if (!payload || (payload.kind !== 'audio' && payload.kind !== 'video')) return
+			this.sendAction('media-command-failed', {
+				kind: payload.kind,
+				commandId: Number(payload.commandId) || 0,
+				error: String(payload.error || '原生媒体命令失败')
+			})
+		},
+		onRtcReport(report) {
+			if (report && typeof report.type === 'string') {
+				this.sendAction('rtc-event', { report })
+			}
+		},
+		onError(error) {
+			console.error('[CallPage] 通话页错误', error)
+		},
+		finish() {
+			if (this.closing) return
+			this.closing = true
+			this.clearReadyTimer()
+			this.reportClosed()
+			uni.navigateBack()
+		},
+		goBack() {
+			this.finish()
+		}
+	}
+}
+</script>
+
+<style>
+.page {
+	flex: 1;
+	display: flex;
+	flex-direction: column;
+	background-color: #0b0b0f;
+}
+
+.stage-wrap {
+	flex: 1;
+	display: flex;
+	flex-direction: column;
+}
+
+.fallback {
+	flex: 1;
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	justify-content: center;
+	padding-left: 32px;
+	padding-right: 32px;
+}
+
+.fallback-title {
+	font-size: 17px;
+	color: #ffffff;
+	text-align: center;
+}
+
+.fallback-tip {
+	margin-top: 10px;
+	font-size: 13px;
+	color: rgba(255, 255, 255, 0.6);
+	line-height: 20px;
+	text-align: center;
+}
+
+.fallback-btn {
+	margin-top: 26px;
+	height: 46px;
+	padding-left: 36px;
+	padding-right: 36px;
+	border-radius: 23px;
+	background-color: #4d7cfe;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+}
+
+.fallback-btn-text {
+	font-size: 15px;
+	color: #ffffff;
+	line-height: 20px;
+	text-align: center;
+}
+</style>
