@@ -1,15 +1,15 @@
 # 连接复用与事件桥（进阶指南）
 
-本文面向需要**将音视频 CallKit 与现有 IM 聊天模块共存**，或需要深入理解 App 端 **JSON 事件桥与独立通话页模板** 的开发者。
+如果聊天功能已经登录环信 IM，可以把同一个 ChatClient 交给 CallKit。下面分别说明 Web 和 App 的接法，并给出 App 如何把通话数据交给独立通话页的示例。
 
-## 复用宿主已有 ChatClient
+## 复用应用当前的 IM 连接 {#复用宿主已有-chatclient}
 
 当宿主项目已经通过环信 IM（如 [单群聊 UIKit](/guide/quickstart)、[uniApp UIKit](/uniapp/guide/quickstart) 或自研聊天模块）初始化并登录了 `easemob-websdk` `5.x` 的 `ChatClient` 时：
 
 - **Web 端（Vue 3）**：直接将该 `ChatClient` 实例放入 `shallowRef` 传给 `<EasemobChatCallKitProvider :chat-client="chatClient" />`。
-- **App 端（`em-callkit-app-x` / `em-callkit-app`）**：**严禁再调用 `createCallKitHost` 登录第二个连接**（会导致同端互踢或信令分流），应改用底层 `createUniappAppCallKit` + `attachCallStageHost` 挂载到现有 `client` 上。
+- **App 端（`em-callkit-app-x` / `em-callkit-app`）**用 `createUniappAppCallKit` 和 `attachCallStageHost` 接入现有 `client`。同一账号在同一端再登录一个连接，可能导致原连接被踢下线，或让两个连接分别收到不同的通话信令。
 
-### App 端连接复用完整封装
+### 让 App 的 CallKit 使用同一个连接 {#app-端连接复用完整封装}
 
 确保宿主原有的 `ChatClient.init` 已注册 `[ChatManager, UserInfoManager, GroupManager]`，然后在宿主登录成功后调用 `attachCallKitToClient`，在宿主登出前调用 `detachCallKit`：
 
@@ -118,7 +118,7 @@ export async function detachCallKit() {
 }
 ```
 
-## App 通话页 JSON 事件桥协议
+## 应用和 App 通话页如何交换数据 {#app-通话页-json-事件桥协议}
 
 移动 App 的原生视频画面运行在独立全屏路由 `/pages/call/call` 上（尤其传统 uni-app 中 `.nvue` 与 `.vue` 处于**两个独立 JS 上下文**，模块变量不共享）。因此宿主与通话页固定通过两条全局事件传递纯 JSON 数据：
 

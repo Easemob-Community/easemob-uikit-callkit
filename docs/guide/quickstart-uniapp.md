@@ -1,6 +1,6 @@
 # 传统 uni-app 接入（em-callkit-app）
 
-本节介绍如何在 **传统 uni-app（Vue 3 + `.nvue`）** 的 Android / iOS App 项目中导入并接入 `em-callkit-app` 插件。
+如果你的工程使用传统 uni-app、Vue 3 和 `.nvue` 页面，可以在 Android 或 iOS App 中接入 `em-callkit-app`。下面演示如何导入插件、注册通话页并发起第一通电话。
 
 ## 环境要求
 
@@ -66,6 +66,8 @@ pnpm add "easemob-websdk@^5" "@easemob-community/callkit-core-v5@^0.1.0"
 2. 创建 `pages/call/call.nvue`（纯 JS），直接拷贝插件内置模板 `uni_modules/em-callkit-app/skills/em-callkit-app-integration/templates/call.nvue`（完整代码见 [连接复用与事件桥](./advanced#nvue-通话页完整模板)）。
 
 ## 初始化与发起通话
+
+已经在当前账号下登录环信 IM 时，按[复用现有 IM 连接](./advanced#复用宿主已有-chatclient)接入。下面的独立接入示例从初始化和登录开始。
 
 ```ts
 import { CALL_TYPE } from '@easemob-community/callkit-core-v5'

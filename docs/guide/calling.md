@@ -1,6 +1,14 @@
 # 单聊与群聊通话
 
-本文介绍在完成快速开始接入后，如何在 Web 与移动端发起一对一及群组音视频通话、补全成员资料、控制媒体设备以及在通话结束时生成聊天话单。
+完成接入后，可以给一位用户发起语音或视频通话，也可以邀请多位群成员。下面用场景入口区分 Web 和 App 的调用方式。
+
+| 想做什么 | 从这里开始 |
+| --- | --- |
+| 给一位用户发起语音或视频通话 | [一对一通话](#一对一音视频通话) |
+| 发起群通话，或在通话中追加邀请 | [群组多人通话](#群组多人通话与追加邀请) |
+| 在来电和通话窗口显示昵称、头像 | [提供用户资料](#用户资料补全-web-端推荐实现) |
+| 开关麦克风、摄像头或切换设备 | [媒体控制](#媒体控制与设备切换) |
+| 通话结束后添加一条聊天记录 | [记录通话结果](#监听通话结束写入聊天话单) |
 
 ## 一对一音视频通话
 
@@ -50,7 +58,7 @@ await host.inviteCall({
 
 ## 群组多人通话与追加邀请
 
-### Web 端群聊与中途拉人
+### Web 端发起群通话或追加邀请 {#web-端群聊与中途拉人}
 
 环信 IM SDK 5 的 `ChatClient` 核心未内置群成员列表查询，`<EasemobChatGroupCall>` 顶部的「邀请成员」面板依赖外部传入 `:members` 过滤未入会成员：
 
@@ -79,7 +87,7 @@ await kit.inviteMoreParticipants(['dave'])
 
 > 当用户作为**被叫**接听群通话时，可监听 `groupCallAccepted` 事件按 `payload.groupId` 异步加载群成员赋给 `activeGroupMembers`，确保被叫在通话中也能使用邀请面板。
 
-### App 端群聊成员选择与资料预热
+### App 端选群成员并提前提供资料 {#app-端群聊成员选择与资料预热}
 
 推荐先拉取群成员并经业务选人弹窗勾选后，显式传入 `participantIds`（省略 `participantIds` 时会默认邀请全群除自己外的所有成员）：
 
@@ -103,9 +111,9 @@ await host.inviteGroupCall({
 服务端仅向呼叫时刻在线且能接收实时 WebSocket 消息的被邀请成员投递群呼邀请；当时离线或进程被系统挂起的成员重新上线后不会收到历史群呼补投。
 :::
 
-## 用户资料补全（Web 端推荐实现）
+## 在 Web 通话中显示昵称和头像 {#用户资料补全-web-端推荐实现}
 
-建议在登录成功后调用一次 `kit.setUserInfo(myId, { nickname, avatarURL })`，并为 `EasemobChatCallKitProvider` 配置 `:get-user-info` 批量兜底：
+登录后可调用 `kit.setUserInfo(myId, { nickname, avatarURL })` 提供自己的昵称和头像。再给 Provider 传入 `get-user-info`，以便在需要时批量获取对方或其他成员的资料。
 
 ::: code-group
 
@@ -180,7 +188,7 @@ if (cameras[0]) await kit.switchCamera(cameras[0].deviceId)
 if (microphones[0]) await kit.switchMicrophone(microphones[0].deviceId)
 ```
 
-## 监听通话结束写入聊天话单
+## 通话结束后添加一条聊天记录 {#监听通话结束写入聊天话单}
 
 在聊天应用中，可订阅 `callEnded` 事件把通话时长或结束原因写入本地会话消息列表：
 

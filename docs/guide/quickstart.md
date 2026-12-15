@@ -1,11 +1,13 @@
 # 快速开始（Vue 3 Web）
 
-本节介绍如何在 Vue 3 Web 项目中安装并接入 `@easemob-community/callkit-vue3-v5`。
+在 Vue 3 网页里安装 CallKit，登录环信 IM 后挂载通话窗口。完成后，就可以在页面按钮里发起通话，并在同一页面接听来电。
 
 ::: tip 移动端 App 接入入口
 - 若宿主工程为 **uni-app x（`.uvue` / Vapor 蒸汽模式）**，请阅读 [uni-app x 接入](./quickstart-uniapp-x)。
 - 若宿主工程为 **传统 uni-app（Vue 3 + `.nvue`）**，请阅读 [传统 uni-app 接入](./quickstart-uniapp)。
 :::
+
+如果应用已经登录环信 IM，可以[复用当前 ChatClient](./advanced#复用宿主已有-chatclient)。从新的 Web 项目开始时，按下面的步骤安装、登录和打开通话窗口。
 
 ## 环境要求
 
@@ -88,7 +90,7 @@ export async function logoutIM() {
 
 ## 挂载 Provider 与通话容器
 
-在根组件 `App.vue` 中挂载 `EasemobChatCallKitProvider` 及通话窗口组件：
+在根组件 `App.vue` 中放置一次 `EasemobChatCallKitProvider`，并将通话窗口和来电通知放在里面。这样在应用内切换路由时，仍可接听来电。
 
 ```vue
 <script setup lang="ts">

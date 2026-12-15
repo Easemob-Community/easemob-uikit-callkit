@@ -1,6 +1,6 @@
 # uni-app x 接入（em-callkit-app-x）
 
-本节介绍如何在 **uni-app x（标准模式与 Vapor 蒸汽模式）** 的 Android / iOS App 项目中导入并接入 `em-callkit-app-x` 插件。
+如果工程使用 uni-app x 和 `.uvue` 页面，可以在 Android 或 iOS App 中使用 `em-callkit-app-x`。标准模式和 Vapor 蒸汽模式均可接入。
 
 ## 环境要求
 
@@ -73,6 +73,8 @@ pnpm add "easemob-websdk@^5" "@easemob-community/callkit-core-v5@^0.1.0"
 2. 创建 `pages/call/call.uvue`，显式导入 `EmCallStage` 并接入 `em-callkit:view` / `em-callkit:action` JSON 事件桥。**建议直接拷贝插件包内置的标准模板** `uni_modules/em-callkit-app-x/skills/em-callkit-app-x-integration/templates/call.uvue`（完整代码见 [连接复用与事件桥](./advanced#uvue-通话页完整模板)）。
 
 ## 初始化与发起通话
+
+先确定应用是否已经登录环信 IM。独立接入时由 `createCallKitHost` 初始化并登录。有聊天模块时，使用现有 ChatClient，具体见下面两种方式。
 
 ### 方式一：createCallKitHost（推荐独立接入）
 

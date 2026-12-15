@@ -1,6 +1,6 @@
 # InvitationNotification 来电通知
 
-被叫来电振铃通知卡片（`InvitationNotification`），浮动于浏览器视口右上角，自动识别单聊语音、单聊视频与群聊多人邀请，展示主叫（或群组）头像昵称并提供一键接听与拒绝操作。
+收到一对一语音、视频或群通话邀请时，`InvitationNotification` 会在浏览器右上角显示来电卡片。用户可以查看来电方并选择接听或拒绝。
 
 ## 使用方式
 

@@ -1,12 +1,12 @@
 # Provider 全局配置（EasemobChatCallKitProvider）
 
-`EasemobChatCallKitProvider` 是 Web 端音视频 CallKit（`@easemob-community/callkit-vue3-v5`）的**顶级上下文组件**：所有通话窗口组件（单聊大窗、群聊大窗、来电弹窗）以及调用 `useCallKit()` 的业务组件都必须在它内部渲染。它负责：
+在 Web 应用根部放置一个 `EasemobChatCallKitProvider`，并传入已登录的 ChatClient。单人通话、群通话、来电通知，以及调用 `useCallKit()` 的组件，都放在它里面。
 
-- **信令核心与媒体装配**：初始化 `@easemob-community/callkit-core-v5`、`WebRtcService` 与 IM 消息监听管线
-- **连接生命周期热响应**：当 `:chat-client` 置空（登出）时自动释放 Core、摘除监听并离开声网频道；切换新账号实例后自动重建
-- **全局行为配置（initConfig）**：统一控制呼叫无应答超时、WebAudio 合成铃音、窗口拖拽与日志级别
-- **资料数据源接管**：通过 `:get-user-info` 与 `:get-group-info` 批量补全用户昵称头像与群组信息
-- **声网客户端共享**：支持通过 `:agora-client` 注入业务已有的声网实例，与业务共享频道生命周期
+- **接收来电和准备音视频**。Provider 会监听 IM 消息，并建立 CallKit 所需的媒体服务。
+- **登出和切换账号**。将 `chat-client` 设为空值时，会停止监听、清理当前通话并离开声网频道。传入新账号的连接后会重新准备服务。
+- **调整所有通话窗口**。通过 `initConfig` 设置无人接听的等待时间、铃声、窗口拖拽和日志级别。
+- **显示成员和群资料**。通过 `get-user-info` 和 `get-group-info` 提供昵称、头像和群资料。
+- **复用应用已有的声网实例**。通过 `agora-client` 传入实例，共用频道生命周期。
 
 ## 功能范围总览
 
@@ -47,7 +47,7 @@ import { chatClient } from './im/client'
 
 ## 常见配置
 
-### 资料数据源接管（getUserInfo / getGroupInfo）
+### 从自己的接口读取用户和群资料 {#资料数据源接管-getuserinfo-getgroupinfo}
 
 当通话缓存中缺失对端或群成员资料时，Provider 会自动合并用户 ID 批量调用 `:get-user-info`（内置账号代际保护，切换账号前的在途响应会被自动丢弃）：
 
@@ -84,7 +84,7 @@ const getGroupInfo: GroupInfoProvider = async (groupIds) => {
 </template>
 ```
 
-### 日志级别与超时配置（initConfig）
+### 调整呼叫超时和日志级别 {#日志级别与超时配置-initconfig}
 
 `initConfig.logLevel` 会同时控制 Vue UI 层与 `callkit-core-v5` 的日志输出：
 
@@ -109,7 +109,7 @@ import { EasemobChatCallKitProvider, LogLevel } from '@easemob-community/callkit
 </template>
 ```
 
-### 外部声网实例注入（agoraClient）
+### 使用应用已有的声网客户端 {#外部声网实例注入-agoraclient}
 
 若业务需自行创建并监听自定义 Agora Client 插件，可通过 `:agora-client` 注入。空闲态下变更立即生效；通话进行中替换会暂存至当前通话挂断后切换：
 
