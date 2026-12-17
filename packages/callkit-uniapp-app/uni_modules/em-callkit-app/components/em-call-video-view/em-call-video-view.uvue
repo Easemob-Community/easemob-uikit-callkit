@@ -33,6 +33,7 @@
   }>()
 
   const nativeVideo = ref<any>(null)
+  let nativeBindErrorObserved = false
 
   function normalizeUid(): number | null {
     const value = Number(props.uid)
@@ -48,10 +49,13 @@
     }
     const view = nativeVideo.value
     if (!view || typeof view.bindVideo !== 'function') return -1
+    nativeBindErrorObserved = false
     const result = view.bindVideo(uid)
-    if (typeof result === 'number' && result !== 0) {
+    // em-agora-rtc-uts-x 1.1.1+ 的 agora-video-view 内部已同步触发 @bind-error，避免双倍上报。
+    if (!nativeBindErrorObserved && typeof result === 'number' && result !== 0) {
       emit('bind-error', { code: result, uid, operation: 'bindVideo' })
     }
+    nativeBindErrorObserved = false
     return result
   }
 
@@ -70,6 +74,7 @@
   }
 
   function onBindError(detail: any) {
+    nativeBindErrorObserved = true
     emit('bind-error', detail)
   }
 

@@ -584,7 +584,7 @@
 			ringtoneContext = context
 			return context
 		} catch (error) {
-			rtcLogger.error('RINGTONE CREATE ERROR', error)
+			rtcLogger.error('RINGTONE CREATE ERROR', { error })
 			return null
 		}
 	}
@@ -595,7 +595,7 @@
 		try {
 			ringtoneContext.obeyMuteSwitch = Boolean(props.ringtoneObeyMuteSwitch)
 		} catch (error) {
-			rtcLogger.warn('RINGTONE MUTE SWITCH UNSUPPORTED', error)
+			rtcLogger.warn('RINGTONE MUTE SWITCH UNSUPPORTED', { error })
 		}
 	}
 	function syncRingtone(source: string) {
@@ -650,7 +650,7 @@
 		try {
 			ringtoneContext.stop()
 		} catch (error) {
-			rtcLogger.warn('RINGTONE STOP ERROR', error)
+			rtcLogger.warn('RINGTONE STOP ERROR', { error })
 		}
 	}
 	function destroyRingtone() {
@@ -659,7 +659,7 @@
 		try {
 			ringtoneContext.destroy()
 		} catch (error) {
-			rtcLogger.warn('RINGTONE DESTROY ERROR', error)
+			rtcLogger.warn('RINGTONE DESTROY ERROR', { error })
 		}
 		ringtoneContext = null
 	}
@@ -740,7 +740,7 @@
 			;(uni as any).setKeepScreenOn({ keepScreenOn: true })
 			keepScreenOnActive = true
 		} catch (error) {
-			rtcLogger.warn('KEEP SCREEN ON ERROR', error)
+			rtcLogger.warn('KEEP SCREEN ON ERROR', { error })
 		}
 	}
 	function disableKeepScreenOn() {
@@ -750,7 +750,7 @@
 		try {
 			;(uni as any).setKeepScreenOn({ keepScreenOn: false })
 		} catch (error) {
-			rtcLogger.warn('KEEP SCREEN OFF ERROR', error)
+			rtcLogger.warn('KEEP SCREEN OFF ERROR', { error })
 		}
 	}
 	function scheduleChromeAutoHide() {
@@ -917,7 +917,7 @@
 			try {
 				view.setDragTranslation(0, 0)
 			} catch (error) {
-				rtcLogger.warn('SMALL WINDOW NATIVE DRAG ERROR', error)
+				rtcLogger.warn('SMALL WINDOW NATIVE DRAG ERROR', { error })
 				smallWindowNativeDrag = false
 				smallWindowNativeDragView = null
 			}
@@ -982,7 +982,7 @@
 			try {
 				view.clearDragTranslation()
 			} catch (error) {
-				rtcLogger.warn('SMALL WINDOW CLEAR TRANSLATION ERROR', error)
+				rtcLogger.warn('SMALL WINDOW CLEAR TRANSLATION ERROR', { error })
 			}
 		}
 		smallWindowNativeDrag = false
@@ -1011,7 +1011,7 @@
 			view.setDragTranslation(dx, dy)
 			return true
 		} catch (error) {
-			rtcLogger.warn('SMALL WINDOW NATIVE DRAG ERROR', error)
+			rtcLogger.warn('SMALL WINDOW NATIVE DRAG ERROR', { error })
 			smallWindowNativeDrag = false
 			smallWindowNativeDragView = null
 			try {

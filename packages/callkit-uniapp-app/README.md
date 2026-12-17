@@ -7,7 +7,7 @@
 | 项目类型 | CallKit 插件 | 自动关联的 RTC 插件 | UI 文件 | 验证工程 |
 |---|---|---|---|---|
 | 传统 UniApp App、Vue 3、nvue | `em-callkit-app` | `em-agora-rtc-uts` | `.nvue` + mixin | 当前目录 |
-| UniApp x 标准模式、蒸汽模式 Vapor | `em-callkit-app-x` | `em-agora-rtc-uts-x` | `.uvue` + composable | `../callkit-uniappX-app` |
+| UniApp x 蒸汽模式 Vapor | `em-callkit-app-x` | `em-agora-rtc-uts-x` | `.uvue` + composable | `../callkit-uniappX-app` |
 
 `uni_modules.dependencies` 不能根据项目类型动态选择依赖，因此两个 CallKit 插件使用不同的市场 ID，并各自固定一个 RTC 依赖。**不要在同一个 App 中同时安装两个 RTC 插件**，否则可能重复打包 Agora 原生依赖。
 
@@ -38,7 +38,7 @@
 ### 开发环境
 
 - Node.js 与 pnpm。
-- HBuilderX 4.x 或更新版本用于传统 UniApp；UniApp X 验证要求 HBuilderX / uni-app x 5.34 或兼容的更新版本。
+- HBuilderX 4.31 或更新版本用于传统 UniApp；UniApp X 验证要求 HBuilderX / uni-app x 5.34 或兼容的更新版本（需开启 Vapor 蒸汽模式）。
 - Android 5.0（API 21）及以上。
 - iOS 16 及以上。
 - 两台真实设备或可互通的两个账号，用于完整主被叫回归。
@@ -47,8 +47,8 @@
 
 传统验证工程当前使用：
 
-- `em-callkit-app` 1.0.1。
-- `em-agora-rtc-uts` 1.0.1。
+- `em-callkit-app` 1.0.2。
+- `em-agora-rtc-uts` 1.1.1。
 - `easemob-websdk` 5.x。
 - `@easemob-community/callkit-core-v5` 0.1.x。
 
@@ -174,7 +174,7 @@ node scripts/build-dual-plugins.mjs --sync-x
 
 - 使用白名单复制公开源码，不复制测试、缓存和 Demo 页面。
 - 分别注入传统与 X 的 `package.json`。
-- 分别复制 `README.md` 与 `README.x.md`，X 包内统一命名为 `README.md`。
+- 分别复制 `README.md` 与 `README.x.md`，发布包内统一命名为小写 `readme.md`（符合 DCloud `uni_modules` 规范）。
 - 校验公共 `index.ts`、`src`、`static` 完全一致。
 - 校验传统包只依赖传统 RTC，X 包只依赖 X RTC。
 - 校验 X 包不包含 `.nvue`、mixin 或传统 RTC 高级 API 路径。

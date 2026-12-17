@@ -134,6 +134,8 @@ export interface CallUiBridge {
   }): void
   /** nvue 原生命令失败；只有最新命令允许回滚 Core */
   handleMediaCommandError?(kind: 'audio' | 'video', commandId: number, error: unknown): void
+  /** 异步资料缓存更新后重刷当前通话的远端与群成员昵称头像 */
+  refreshProfiles?(): void
   /** 通话结束后重置可见性与入房参数（页面退场动画结束后调用） */
   reset(): void
   /** 账号切换时调用：作废已缓存的 RTC App ID 与在途请求 */
@@ -218,6 +220,7 @@ export function createCallUiBridge(options: CallUiBridgeOptions): CallUiBridge {
   let disposed = false
   let generation = 0
   let callId: string | undefined
+  let remoteUserId = ''
   let joiningComponent: CallViewComponent | null = null
   const mediaChannels: Record<MediaKind, MediaChannel> = {
     audio: createMediaChannel(),
@@ -651,6 +654,7 @@ export function createCallUiBridge(options: CallUiBridgeOptions): CallUiBridge {
         const mediaType: 'audio' | 'video' = isVideoCallType(p.callType) ? 'video' : 'audio'
         const state = core.getSingleCallState()
         const groupMode = isGroupCallType(p.callType)
+        remoteUserId = p.callerUserId || ''
         patch({
           visible: true,
           callId: p.callId,
@@ -687,6 +691,7 @@ export function createCallUiBridge(options: CallUiBridgeOptions): CallUiBridge {
         if (!p.isCaller) break
         const calleeProfile = options.resolveProfile?.(p.calleeUserId || '')
         const isGroup = isGroupCallType(p.callType)
+        remoteUserId = isGroup ? '' : p.calleeUserId || ''
         // groupCallInit 与 singleCallInvited 是同一 build 内先后发出的两个事件，
         // 主叫必须保留前者的群名和成员快照；只有 callId 不同才视为上一通残留。
         const sameGroupCall = isGroup && view.callId === p.callId && (!!view.groupId || !!view.groupName)
@@ -787,7 +792,21 @@ export function createCallUiBridge(options: CallUiBridgeOptions): CallUiBridge {
       case 'singleCallAccepted':
       case 'groupCallConnected':
       case 'groupCallAccepted': {
-        patch({ ringing: false })
+        const payload = event.payload as {
+          calleeUserId?: string
+          calleeInfo?: { nickname?: string; avatarURL?: string }
+        }
+        const nextPatch: Partial<CallViewProps> = { ringing: false }
+        if (!view.groupMode && payload?.calleeInfo) {
+          const fallbackId = payload.calleeUserId || remoteUserId
+          if (payload.calleeInfo.nickname && (!view.remoteName || view.remoteName === fallbackId)) {
+            nextPatch.remoteName = payload.calleeInfo.nickname
+          }
+          if (payload.calleeInfo.avatarURL && !view.remoteAvatar) {
+            nextPatch.remoteAvatar = payload.calleeInfo.avatarURL
+          }
+        }
+        patch(nextPatch)
         break
       }
 
@@ -897,6 +916,56 @@ export function createCallUiBridge(options: CallUiBridgeOptions): CallUiBridge {
 
     handleMediaCommandError,
 
+    refreshProfiles() {
+      if (disposed || !options.resolveProfile) return
+      const nextPatch: Partial<CallViewProps> = {}
+      if (remoteUserId) {
+        const profile = options.resolveProfile(remoteUserId)
+        if (profile?.nickname && (!view.remoteName || view.remoteName === remoteUserId)) {
+          nextPatch.remoteName = profile.nickname
+        }
+        if (profile?.avatarURL && !view.remoteAvatar) {
+          nextPatch.remoteAvatar = profile.avatarURL
+        }
+      }
+      if (view.groupMode) {
+        let participantsChanged = false
+        const nextParticipants = view.groupParticipants.map((participant) => {
+          const profile = options.resolveProfile?.(participant.userId)
+          const nextNickname =
+            profile?.nickname && (!participant.nickname || participant.nickname === participant.userId)
+              ? profile.nickname
+              : participant.nickname
+          const nextAvatar = !participant.avatarURL && profile?.avatarURL ? profile.avatarURL : participant.avatarURL
+          if (nextNickname !== participant.nickname || nextAvatar !== participant.avatarURL) {
+            participantsChanged = true
+            return { ...participant, nickname: nextNickname, avatarURL: nextAvatar }
+          }
+          return participant
+        })
+        if (participantsChanged) nextPatch.groupParticipants = nextParticipants
+
+        let rtcProfilesChanged = false
+        const nextRtcProfiles: Record<string, GroupRtcProfileView> = {}
+        Object.entries(view.groupRtcProfiles).forEach(([uidKey, item]) => {
+          const profile = item.userId ? options.resolveProfile?.(item.userId) : undefined
+          const nextNickname =
+            profile?.nickname && (!item.nickname || item.nickname === item.userId || item.nickname === uidKey)
+              ? profile.nickname
+              : item.nickname
+          const nextAvatar = !item.avatarURL && profile?.avatarURL ? profile.avatarURL : item.avatarURL
+          if (nextNickname !== item.nickname || nextAvatar !== item.avatarURL) {
+            rtcProfilesChanged = true
+            nextRtcProfiles[uidKey] = { ...item, nickname: nextNickname, avatarURL: nextAvatar }
+          } else {
+            nextRtcProfiles[uidKey] = item
+          }
+        })
+        if (rtcProfilesChanged) nextPatch.groupRtcProfiles = nextRtcProfiles
+      }
+      if (Object.keys(nextPatch).length > 0) patch(nextPatch)
+    },
+
     syncMediaToCore(state) {
       // UI/原生已完成操作，只同步目标态，不递增命令序号，避免再次写回原生。
       if (typeof state.audioMuted === 'boolean') {
@@ -912,6 +981,7 @@ export function createCallUiBridge(options: CallUiBridgeOptions): CallUiBridge {
       pendingJoin = false
       component = null
       callId = undefined
+      remoteUserId = ''
       invalidateMediaCommands()
       view = createEmptyView()
       notify()

@@ -17,6 +17,9 @@
   }>()
 
   let videoView : AgoraVideoView | null = null
+  let hasPendingBind = false
+  let pendingBindUid = 0
+  let explicitlyUnbound = false
 
   function uidValue() : number {
     return props.uid == null ? 0 : props.uid!
@@ -44,21 +47,34 @@
     emit('bind-error', detail)
   }
 
-  /** 绑定画面：uid=0 本地预览，uid>0 远端用户。 */
+  /** 绑定画面：uid=0 本地预览，uid>0 远端用户；native-view 尚未 init 时排队等待重放。 */
   function bindVideo(uid : number) : number {
+    if (uid < 0 || uid > 2147483647 || uid % 1 != 0) {
+      reportBindError(-2, uid, 'bindVideo')
+      return -2
+    }
+    explicitlyUnbound = false
     const target = videoView
-    if (target == null) return -1
+    if (target == null) {
+      hasPendingBind = true
+      pendingBindUid = uid
+      return 0
+    }
+    hasPendingBind = false
     const result = target!.bindVideo(uid, renderModeValue())
     reportBindError(result, uid, 'bindVideo')
     return result
   }
 
-  /** 解绑当前画面。 */
+  /** 解绑当前画面，并取消尚未执行的排队绑定。 */
   function unbindVideo() : number {
+    hasPendingBind = false
+    explicitlyUnbound = true
     const target = videoView
-    if (target == null) return -1
+    if (target == null) return 0
+    const uid = target!.getBoundUid()
     const result = target!.unbindVideo()
-    reportBindError(result, 0, 'unbindVideo')
+    reportBindError(result, uid, 'unbindVideo')
     return result
   }
 
@@ -80,8 +96,14 @@
     const previous = videoView
     if (previous != null) previous!.destroy()
     videoView = new AgoraVideoView(e.detail.element, renderTypeValue(), cornerRadiusValue())
+    if (hasPendingBind) {
+      const uid = pendingBindUid
+      hasPendingBind = false
+      bindVideo(uid)
+      return
+    }
     const uid = uidValue()
-    if (uid > 0) {
+    if (!explicitlyUnbound && uid > 0) {
       bindVideo(uid)
     }
   }

@@ -116,6 +116,8 @@ export function useCallUi(props: CallUiProps, emit: CallUiEmit, hooks: CallUiHoo
   let windowResizeHandler: ((event: any) => void) | null = null
   let appPreviewHideHandler: (() => void) | null = null
   let appPreviewShowHandler: (() => void) | null = null
+  let appPreviewHideBound = false
+  let appPreviewShowBound = false
   let previewAppQueue: Promise<void> = Promise.resolve()
   let previewAppRunning = false
   let previewAppDesired: boolean | null = null
@@ -161,7 +163,7 @@ export function useCallUi(props: CallUiProps, emit: CallUiEmit, hooks: CallUiHoo
   function reportError(error: any) {
     if (disposed.value || (error && error.category === RTC_ERROR_CATEGORY.CANCELLED)) return
     const normalized = error instanceof Error ? error : new Error(String(error))
-    rtcLogger.error('UI ERROR', normalized)
+    rtcLogger.error('UI ERROR', { error: normalized })
     lastError.value = normalized
     statusText.value = (normalized as any).userMessage || normalized.message || String(normalized)
     emit('error', normalized)
@@ -491,22 +493,30 @@ export function useCallUi(props: CallUiProps, emit: CallUiEmit, hooks: CallUiHoo
         if (generation === previewAppGeneration) queueAppPreview(false)
       }
     }
-    if (typeof (uni as any).onAppHide === 'function') (uni as any).onAppHide(appPreviewHideHandler)
-    if (typeof (uni as any).onAppShow === 'function') (uni as any).onAppShow(appPreviewShowHandler)
+    if (typeof (uni as any).onAppHide === 'function' && !appPreviewHideBound) {
+      ;(uni as any).onAppHide(appPreviewHideHandler)
+      appPreviewHideBound = true
+    }
+    if (typeof (uni as any).onAppShow === 'function' && !appPreviewShowBound) {
+      ;(uni as any).onAppShow(appPreviewShowHandler)
+      appPreviewShowBound = true
+    }
   }
 
   function unregisterAppPreviewEvents() {
     previewAppGeneration += 1
     if (typeof uni !== 'undefined') {
-      if (appPreviewHideHandler && typeof (uni as any).offAppHide === 'function') {
+      if (appPreviewHideHandler && appPreviewHideBound && typeof (uni as any).offAppHide === 'function') {
         ;(uni as any).offAppHide(appPreviewHideHandler)
       }
-      if (appPreviewShowHandler && typeof (uni as any).offAppShow === 'function') {
+      if (appPreviewShowHandler && appPreviewShowBound && typeof (uni as any).offAppShow === 'function') {
         ;(uni as any).offAppShow(appPreviewShowHandler)
       }
     }
     appPreviewHideHandler = null
     appPreviewShowHandler = null
+    appPreviewHideBound = false
+    appPreviewShowBound = false
   }
 
   function queueAppPreview(hidden: boolean): Promise<void> {

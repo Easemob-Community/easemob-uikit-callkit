@@ -1,6 +1,6 @@
 # CallKit UniApp X 蒸汽模式验证工程
 
-本工程用于验证 `em-callkit-app-x` 在 UniApp X 标准模式和蒸汽模式 Vapor 下的接入、编译和真机通话行为。当前工程保持 `uni-app-x.vapor=true`，使用 `.uvue` 页面、`composables/useCallUi.ts` 和 `em-agora-rtc-uts-x`。
+本工程用于验证 `em-callkit-app-x` 在 UniApp X 蒸汽模式（Vapor）下的接入、编译和真机通话行为。当前工程保持 `uni-app-x.vapor=true`，使用 `.uvue` 页面、`composables/useCallUi.ts` 和 `em-agora-rtc-uts-x`。
 
 本目录是**验证工程，不是第二份长期手工维护源**。CallKit 公共源码、平台 UI 和发布脚本统一维护在 `../callkit-uniapp-app`，本工程消费组包脚本同步过来的 `uni_modules/em-callkit-app-x`。
 
@@ -8,8 +8,8 @@
 
 | 项目 | 当前配置 |
 |---|---|
-| CallKit 插件 | `em-callkit-app-x` 1.0.1 |
-| RTC 插件 | `em-agora-rtc-uts-x` 1.1.0 |
+| CallKit 插件 | `em-callkit-app-x` 1.0.2 |
+| RTC 插件 | `em-agora-rtc-uts-x` 1.1.1 |
 | IM SDK | `easemob-websdk` 5.x |
 | Core | `@easemob-community/callkit-core-v5` 0.1.x |
 | HBuilderX / uni-app x | 5.34 或兼容的更新版本 |
@@ -40,7 +40,7 @@
 - RTC Token 自动续期。
 - 按用户或按轨道动态订阅/退订。
 
-“适用标准模式与 Vapor”是插件发布目标；实际上架前仍须分别完成 Android/iOS 真机验收，不能用 typecheck 代替。
+上架前仍须分别完成 Android/iOS 真机验收，不能用 typecheck 代替。
 
 ## 3. 安装与初始化
 
@@ -89,7 +89,7 @@ callkit-uniappX-app/
 │   ├── composables/useCallUi.ts      # X RTC Session 与 UI 状态入口
 │   ├── src/                          # 共享 IM、Core、Host、UI Bridge
 │   ├── static/                       # 图标与铃声
-│   ├── README.md                     # X 插件用户接入说明
+│   ├── readme.md                     # X 插件用户接入说明
 │   └── package.json                  # 固定依赖 em-agora-rtc-uts-x
 ├── uni_modules/em-agora-rtc-uts-x/   # GitHub Release 同步的 RTC 插件
 ├── .rtc-release-lock.json            # RTC 版本、ZIP 和文件树基线

@@ -82,12 +82,11 @@
 	import AgoraCallOneToOne from '../agora-call-one-to-one/agora-call-one-to-one.uvue'
 	import AgoraCallGroup from '../agora-call-group/agora-call-group.uvue'
 	import AgoraVideoView from '@/uni_modules/em-agora-rtc-uts-x/components/agora-video-view/agora-video-view.uvue'
-	import * as rtc from '@/uni_modules/em-agora-rtc-uts-x/rtc-facade'
+	import { RtcCallSession } from '@/uni_modules/em-agora-rtc-uts-x/rtc-call-session'
 	import incomingRingtone from '../../static/ringtones/incoming.mp3'
 	import outgoingRingtone from '../../static/ringtones/outgoing.mp3'
 
-	/** 预览只 initialize + startPreview；同 App ID 接听后由会话直接接管引擎。 */
-	const PREVIEW_OWNER = 'em-call-stage-preview'
+	/** 预览使用独立 RtcCallSession（UTS 原生侧持有稳定 owner）；同 App ID 接听后由通话会话无缝接管引擎。 */
 	const RINGTONES: Record<string, string> = {
 		incoming: incomingRingtone,
 		outgoing: outgoingRingtone
@@ -125,6 +124,7 @@
 	let previewAppId = ''
 	let previewHandoffPending = false
 	let previewEngineReady = false
+	let previewSession: RtcCallSession | null = null
 	let previewStartPromise: Promise<void> | null = null
 	let previewStopPromise: Promise<void> | null = null
 	let previewBindTimer: ReturnType<typeof setTimeout> | null = null
@@ -285,30 +285,29 @@
 		return stageDisposed || previewHandoffPending || !previewWanted.value
 	}
 	async function runLocalPreview(appId: string) {
+		const session = new RtcCallSession()
+		previewSession = session
 		try {
-			const granted = await rtc.requestPermissions({ audio: false, video: true })
-			if (isPreviewCancelled()) return
-			if (!granted) throw new Error('摄像头权限未授权')
-			await rtc.initialize(appId, PREVIEW_OWNER)
+			await session.initialize(appId, { audio: false, video: true })
 			previewEngineReady = true
 			if (isPreviewCancelled()) {
-				await releasePreviewEngine()
+				await releasePreviewEngine(session)
 				return
 			}
-			await rtc.enableLocalVideo(true, PREVIEW_OWNER)
+			await session.enableLocalVideo(true)
 			if (isPreviewCancelled()) {
-				await releasePreviewEngine()
+				await releasePreviewEngine(session)
 				return
 			}
-			await rtc.startPreview(PREVIEW_OWNER)
+			await session.startPreview()
 			if (isPreviewCancelled()) {
-				await releasePreviewEngine()
+				await releasePreviewEngine(session)
 				return
 			}
 			previewActive.value = true
 			nextTick(() => bindPreviewView())
 		} catch (error: any) {
-			await releasePreviewEngine()
+			await releasePreviewEngine(session)
 			previewAppId = ''
 			console.warn('[em-call-stage] 本地预览启动失败', error)
 			emitRtcReport('localPreviewFailed', { message: String((error && error.message) || error) })
@@ -316,26 +315,31 @@
 			previewStarting = false
 		}
 	}
-	async function releasePreviewEngine() {
-		if (!previewEngineReady) return
+	async function releasePreviewEngine(targetSession: RtcCallSession | null = previewSession) {
+		if (previewSession === targetSession) previewSession = null
+		const wasReady = previewEngineReady
 		previewEngineReady = false
+		if (!targetSession) return
 		try {
-			if (rtc.isEngineOwner(PREVIEW_OWNER)) {
-				await rtc.stopPreview(PREVIEW_OWNER)
-				await rtc.destroy(PREVIEW_OWNER)
-			}
+			if (wasReady) await targetSession.stopPreview()
 		} catch (error) {
-			// 引擎未完成初始化或已被会话接管时无需继续释放。
+			// 引擎未完成启动或已被通话会话接管时无需继续停止预览。
+		}
+		try {
+			await targetSession.dispose()
+		} catch (error) {
+			// RtcCallSession.dispose() 内部校验 owner，非持有者会自动跳过原生销毁。
 		}
 	}
 	async function stopLocalPreview() {
-		const wasActive = previewActive.value || previewStarting
+		const wasActive = previewActive.value || previewStarting || Boolean(previewSession)
 		previewActive.value = false
 		previewStarting = false
 		cancelPreviewBind()
 		unbindPreviewView()
 		if (!wasActive || previewHandoffPending) return
-		const job = releasePreviewEngine().then(() => {
+		const session = previewSession
+		const job = releasePreviewEngine(session).then(() => {
 			previewAppId = ''
 		})
 		previewStopPromise = job
@@ -344,7 +348,7 @@
 		})
 		await job
 	}
-	async function handoffPreview() {
+	async function handoffPreview(): Promise<RtcCallSession | null> {
 		if (previewStartPromise) {
 			try {
 				await previewStartPromise
@@ -354,6 +358,8 @@
 		}
 		const previousAppId = previewAppId
 		const nextAppId = String(props.view.appId || '')
+		const session = previewSession
+		previewSession = null
 		previewActive.value = false
 		previewStarting = false
 		cancelPreviewBind()
@@ -361,10 +367,11 @@
 		try {
 			if (previousAppId && nextAppId && previousAppId !== nextAppId) {
 				previewReleasing.value = true
-				await releasePreviewEngine()
-			} else {
-				previewEngineReady = false
+				await releasePreviewEngine(session)
+				return null
 			}
+			previewEngineReady = false
+			return session
 		} finally {
 			previewReleasing.value = false
 			previewHandoffPending = false
@@ -649,8 +656,12 @@
 			return
 		}
 		previewHandoffPending = true
-		handoffPreview().then(() => {
-			if (props.view.visible && props.view.shouldJoin) joinCall()
+		handoffPreview().then((handedSession) => {
+			if (props.view.visible && props.view.shouldJoin) {
+				joinCall()
+			} else if (handedSession) {
+				handedSession.dispose().catch(() => {})
+			}
 		})
 	})
 	watch(() => props.view.audioCommandId, () => applyMediaCommands())

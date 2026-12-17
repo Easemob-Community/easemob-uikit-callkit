@@ -46,16 +46,24 @@ export function getCallKitInstance(): UniappAppCallKit | null {
 export function setCallUserProfile(userId: string, profile: { nickname?: string; avatarURL?: string }): void {
   if (!userId) return
   profileCache[userId] = { ...profileCache[userId], ...profile }
+  callkit?.callUi?.refreshProfiles?.()
 }
 
 /** 从环信 UserInfoManager 批量预热用户昵称头像 */
 export async function primeCallUserProfiles(userIds: string[]): Promise<void> {
   if (!callkit || !userIds.length) return
+  const target = callkit
   try {
-    const list: UserProfile[] = await callkit.imAdapter.fetchUserInfoById(userIds)
+    const list: UserProfile[] = await target.imAdapter.fetchUserInfoById(userIds)
+    if (callkit !== target) return
     list.forEach((item) => {
-      profileCache[item.userId] = { nickname: item.nickname, avatarURL: item.avatarURL }
+      profileCache[item.userId] = {
+        ...profileCache[item.userId],
+        ...(item.nickname ? { nickname: item.nickname } : {}),
+        ...(item.avatarURL ? { avatarURL: item.avatarURL } : {})
+      }
     })
+    target.callUi?.refreshProfiles?.()
   } catch (error) {
     console.warn('[CallKit] 预热用户资料失败', error)
   }
@@ -85,10 +93,34 @@ export async function attachCallKitToClient(options: AttachExistingImOptions): P
     onEvent: (event) => {
       const payload = event.payload as {
         callerUserId?: string
+        calleeUserId?: string
+        userId?: string
+        invitedMembers?: string[]
         callerInfo?: { nickname?: string; avatarURL?: string }
+        calleeInfo?: { nickname?: string; avatarURL?: string }
       }
-      if (event.type === 'incomingCall' && payload.callerUserId && payload.callerInfo) {
-        profileCache[payload.callerUserId] = payload.callerInfo
+      if (event.type === 'incomingCall' && payload.callerUserId) {
+        if (payload.callerInfo && (payload.callerInfo.nickname || payload.callerInfo.avatarURL)) {
+          profileCache[payload.callerUserId] = { ...profileCache[payload.callerUserId], ...payload.callerInfo }
+          instance.callUi?.refreshProfiles?.()
+        } else if (!profileCache[payload.callerUserId]) {
+          void primeCallUserProfiles([payload.callerUserId])
+        }
+      } else if (
+        (event.type === 'callAccepted' || event.type === 'singleCallAccepted') &&
+        payload.calleeUserId &&
+        payload.calleeInfo &&
+        (payload.calleeInfo.nickname || payload.calleeInfo.avatarURL)
+      ) {
+        profileCache[payload.calleeUserId] = { ...profileCache[payload.calleeUserId], ...payload.calleeInfo }
+        instance.callUi?.refreshProfiles?.()
+      } else if (event.type === 'groupCallInit') {
+        const candidates = Array.from(
+          new Set([payload.callerUserId, ...(payload.invitedMembers || [])])
+        ).filter((id): id is string => Boolean(id && id !== options.currentUser.userId && !profileCache[id]))
+        if (candidates.length > 0) void primeCallUserProfiles(candidates)
+      } else if (event.type === 'participantJoined' && payload.userId && !profileCache[payload.userId]) {
+        void primeCallUserProfiles([payload.userId])
       }
       options.onEvent?.(event)
     }

@@ -12,7 +12,7 @@ description: >-
 
 # `em-callkit-app-x` 快速接入指南（AI Skill）
 
-本 Skill 用于指导 AI 助手在 **UniApp X（Android / iOS，支持标准模式与 Vapor 蒸汽模式）** 宿主工程中一次性正确接入环信音视频通话插件 `em-callkit-app-x`。
+本 Skill 用于指导 AI 助手在 **UniApp X 蒸汽模式（Vapor，Android / iOS）** 宿主工程中一次性正确接入环信音视频通话插件 `em-callkit-app-x`。
 
 执行接入前请严格按以下 **6 个步骤** 顺序检查与实施，并遵守文末的 **禁止事项**。
 
@@ -23,7 +23,7 @@ description: >-
 在修改任何代码前，先检查宿主项目根目录：
 
 1. **确认平台与页面类型**：
-   - 检查 `manifest.json` 与 `pages/`：目标项目必须是 **uni-app x（Android API 21+ / iOS 16+，`.uvue` 页面，Vue 3）**。
+   - 检查 `manifest.json` 与 `pages/`：目标项目必须是 **开启 Vapor 蒸汽模式的 uni-app x（`"uni-app-x": { "vapor": true }`，Android API 21+ / iOS 16+，`.uvue` 页面，Vue 3，HBuilderX 5.34+）**。
    - **不支持** Web/H5、微信小程序、鸿蒙 NEXT、Vue 2 或传统 `.nvue`。若宿主是上述不支持平台，立即停止并告知用户。
 2. **确认 `uni_modules` 插件**：
    - 确认存在 `uni_modules/em-callkit-app-x`。

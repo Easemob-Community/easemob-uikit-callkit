@@ -497,4 +497,41 @@ describe('iOS-compatible em-call-video-view bind results', () => {
     vm.onBindError(event)
     expect(vm.$emit).toHaveBeenLastCalledWith('bind-error', event)
   })
+
+  it('does not emit duplicate bind-error when nativeVideo synchronously emits @bind-error and returns nonzero', () => {
+    const vm = instance(video)
+    const nativeEvent = { code: -4, uid: 1, operation: 'bindVideo' }
+    vm.$refs.nativeVideo = {
+      bindVideo: vi.fn(() => {
+        vm.onBindError(nativeEvent)
+        return -4
+      })
+    }
+    expect(vm.bindVideo(1)).toBe(-4)
+    expect(vm.$emit).toHaveBeenCalledTimes(1)
+    expect(vm.$emit).toHaveBeenCalledWith('bind-error', nativeEvent)
+  })
+})
+
+describe('uni-app x uvue & composable UTS contract guards', () => {
+  it('uses RtcCallSession for uvue stage preview and structured UTSJSONObject payloads for rtcLogger', () => {
+    const uvueStage = readFileSync(new URL('../../components/em-call-stage/em-call-stage.uvue', import.meta.url), 'utf8')
+    expect(uvueStage).toContain("from '@/uni_modules/em-agora-rtc-uts-x/rtc-call-session'")
+    expect(uvueStage).not.toContain('PREVIEW_OWNER')
+
+    const uvueOneToOne = readFileSync(
+      new URL('../../components/agora-call-one-to-one/agora-call-one-to-one.uvue', import.meta.url),
+      'utf8'
+    )
+    const useCallUiSource = readFileSync(new URL('../../composables/useCallUi.ts', import.meta.url), 'utf8')
+    for (const source of [uvueOneToOne, useCallUiSource]) {
+      expect(source).not.toMatch(/rtcLogger\.(?:debug|info|warn|error)\([^,]+,\s*(?:error|normalized)\s*\)/)
+    }
+
+    const xEntry = readFileSync(
+      new URL('../../components/em-callkit-app-x/em-callkit-app-x.uvue', import.meta.url),
+      'utf8'
+    )
+    expect(xEntry).toContain('../em-call-stage/em-call-stage.uvue')
+  })
 })

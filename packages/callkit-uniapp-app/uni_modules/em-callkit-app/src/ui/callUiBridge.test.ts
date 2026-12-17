@@ -893,6 +893,86 @@ describe('createCallUiBridge', () => {
     expect(listener).toHaveBeenCalledTimes(1)
   })
 
+  it('callAccepted 携带 calleeInfo → 主叫未预热被叫资料时自动替换裸 userId 与头像', () => {
+    const { core } = createFakeCore()
+    const bridge = createCallUiBridge({ core })
+
+    bridge.handleEvent(invitedEvent(true))
+    expect(bridge.getView().remoteName).toBe('user_b')
+    expect(bridge.getView().remoteAvatar).toBe('')
+
+    bridge.handleEvent({
+      type: 'callAccepted',
+      payload: {
+        callId: 'call_1',
+        calleeUserId: 'user_b',
+        calleeInfo: { nickname: '被叫昵称', avatarURL: 'https://a/b.png' }
+      }
+    } as unknown as CallKitEvent)
+
+    expect(bridge.getView()).toMatchObject({
+      ringing: false,
+      remoteName: '被叫昵称',
+      remoteAvatar: 'https://a/b.png'
+    })
+  })
+
+  it('refreshProfiles → 异步资料落入缓存后刷新单聊与群聊占位及网格映射', async () => {
+    const { core } = createFakeCore()
+    const cache: Record<string, { nickname?: string; avatarURL?: string }> = {}
+    const bridge = createCallUiBridge({
+      core,
+      localUserId: 'user_local',
+      resolveProfile: (id) => cache[id],
+      resolveRtcUserId: async () => 'user_b'
+    })
+
+    bridge.handleEvent({
+      type: 'groupCallInit',
+      payload: {
+        callId: 'call_g_refresh',
+        groupId: 'g1',
+        groupName: '研发组',
+        channel: 'ch_g',
+        callType: 'video',
+        callerUserId: 'user_a',
+        invitedMembers: ['user_local', 'user_a', 'user_b', 'user_c']
+      }
+    } as unknown as CallKitEvent)
+    bridge.handleEvent(
+      incomingCallEvent({
+        callId: 'call_g_refresh',
+        callType: CALL_TYPE.VIDEO_MULTI,
+        callerUserId: 'user_a',
+        callerInfo: undefined,
+        groupId: 'g1',
+        groupName: '研发组'
+      })
+    )
+    await bridge.reportRtcEvent({ type: 'userJoined', payload: { uid: 77 } })
+
+    expect(bridge.getView().remoteName).toBe('')
+    expect(bridge.getView().groupParticipants[0]).toMatchObject({ userId: 'user_b', nickname: 'user_b', avatarURL: '' })
+    expect(bridge.getView().groupRtcProfiles['77']).toMatchObject({ userId: 'user_b', nickname: 'user_b', avatarURL: '' })
+
+    cache['user_a'] = { nickname: '主叫A', avatarURL: 'https://a/a.png' }
+    cache['user_b'] = { nickname: '成员B', avatarURL: 'https://a/b.png' }
+    bridge.refreshProfiles?.()
+
+    expect(bridge.getView().remoteName).toBe('主叫A')
+    expect(bridge.getView().remoteAvatar).toBe('https://a/a.png')
+    expect(bridge.getView().groupParticipants[0]).toMatchObject({
+      userId: 'user_b',
+      nickname: '成员B',
+      avatarURL: 'https://a/b.png'
+    })
+    expect(bridge.getView().groupRtcProfiles['77']).toMatchObject({
+      userId: 'user_b',
+      nickname: '成员B',
+      avatarURL: 'https://a/b.png'
+    })
+  })
+
   it('dispose 后不再处理事件', () => {
     const { core } = createFakeCore()
     const bridge = createCallUiBridge({ core })

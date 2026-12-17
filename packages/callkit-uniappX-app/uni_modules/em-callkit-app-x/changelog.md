@@ -1,5 +1,13 @@
 # 更新日志
 
+## 1.0.2 (2026-12-17)
+
+- 同步升级配套原生插件 `em-agora-rtc-uts-x` 至 `1.1.1`（修复 Vapor 页面内存泄漏、加固主线程回调、支持 `<native-view>` `@init` 前排队绑定与 Android Manifest 模块包名修正）
+- 新增同名入口组件 `components/em-callkit-app-x/em-callkit-app-x.uvue`，满足插件市场 `component-vue` 规范并对齐平台兼容矩阵，明确插件适用范围为 UniApp X 蒸汽模式（Vapor）
+- 修复 `em-call-stage.uvue` 主叫等待预览的引擎所有权跨桥实现，改用 `RtcCallSession` 原生侧稳定 `owner` 并完善接听交棒释放兜底
+- 修正 `useCallUi.ts` 与 `agora-call-one-to-one.uvue` 的 `rtcLogger` 结构化参数契约，并消除 `em-call-video-view` 重复 `bind-error` 派发
+- 补齐单聊接听回传 `calleeInfo` 昵称头像更新，以及来电/群成员资料异步预热后的 `refreshProfiles()` 自动刷新
+
 ## 1.0.1 (2026-12-08)
 
 - 新增内置 AI 快速接入技能包（`skills/em-callkit-app-x-integration/`），支持在 Claude Code、Cursor、Antigravity、Codex 等 AI 编程工具中一键完成环境预检、依赖安装、路由注册与原生权限配置
@@ -10,11 +18,11 @@
 
 首个发布版本。
 
-- 支持 UniApp x 标准模式与 Vapor（蒸汽模式）
+- 支持 UniApp x Vapor（蒸汽模式）
 - 支持一对一、群聊语音与视频通话：主叫、被叫、接听、拒接、取消、挂断、超时与忙线
 - 基于 `easemob-websdk` 5.x 与 `@easemob-community/callkit-core-v5` 0.1.x，信令逻辑与平台无关
 - 配套 `em-agora-rtc-uts-x` 1.1.0，导入插件时由 HBuilderX 自动安装
 - `@easemob-community/callkit-core-v5` 与 `easemob-websdk` 为宿主 npm 依赖，需在项目根目录安装
-- 内置默认通话 UI：呼叫等待、通话中、最小化窗口、邀请通知与来电铃声
+- 内置默认通话 UI：呼叫等待、一对一双窗、群聊网格与来电/回铃声
 - 支持本地预览、前后台切换恢复预览、静音、扬声器/听筒切换与切换摄像头
 - 要求 HBuilderX / uni-app x 5.34 或兼容版本，需要自定义基座或正式安装包
