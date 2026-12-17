@@ -11,7 +11,7 @@
 			一对多：agora-call-group 无呼叫页 / 无方向概念，
 			振铃阶段由本组件自绘遮罩 + 操作条；接通后仍是插件原生网格。
 		-->
-		<agora-call-group v-if="view.groupMode && mediaReady" ref="call" :key="componentKey" :app-id="view.appId"
+		<agora-call-group v-if="view.groupMode && mediaReady" ref="call" :key="'group:' + componentKey" :app-id="view.appId"
 			:channel-name="view.channelName" :token="view.token" :uid="view.uid" :media-type="view.mediaType"
 			:theme="theme" :auto-join="false" :columns="groupColumns" :show-controls="!view.ringing"
 			:title="groupStageTitle" :pending-participants="pendingGroupParticipants"
@@ -30,7 +30,7 @@
 			ringtone-enabled 恒为 false：铃音统一由本组件播（见 syncRingtone），
 			插件只留画面。否则单聊来电会和自己播的 incoming.mp3 双响。
 		-->
-		<agora-call-one-to-one v-else-if="mediaReady && !previewReleasing" ref="call" :key="componentKey" :app-id="view.appId"
+		<agora-call-one-to-one v-else-if="mediaReady && !previewReleasing" ref="call" :key="'single:' + componentKey" :app-id="view.appId"
 			:channel-name="view.channelName" :token="view.token" :uid="view.uid" :media-type="view.mediaType"
 			:theme="theme" :auto-join="false" :show-calling="true" :ringtone-enabled="false"
 			:calling-text="callingText" :calling-hangup-text="isIncoming ? rejectText : '取消'"

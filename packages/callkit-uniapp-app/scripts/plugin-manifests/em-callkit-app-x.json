@@ -2,7 +2,7 @@
   "id": "em-callkit-app-x",
   "name": "em-callkit-app-x",
   "displayName": "环信 CallKit SDK5（uni-app x Vapor）",
-  "version": "1.0.2",
+  "version": "1.0.3",
   "description": "环信 CallKit SDK5 音视频插件，仅支持 uni-app x 蒸汽模式 Vapor",
   "main": "index.ts",
   "types": "index.ts",
@@ -39,11 +39,11 @@
           "app": {
             "android": {
               "minVersion": "21",
-              "extVersion": "1.0.2"
+              "extVersion": "1.0.3"
             },
             "ios": {
               "minVersion": "16",
-              "extVersion": "1.0.2"
+              "extVersion": "1.0.3"
             },
             "harmony": "x"
           },

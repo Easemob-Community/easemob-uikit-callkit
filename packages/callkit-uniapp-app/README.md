@@ -47,7 +47,7 @@
 
 传统验证工程当前使用：
 
-- `em-callkit-app` 1.0.2。
+- `em-callkit-app` 1.0.3。
 - `em-agora-rtc-uts` 1.1.1。
 - `easemob-websdk` 5.x。
 - `@easemob-community/callkit-core-v5` 0.1.x。

@@ -1,5 +1,9 @@
 # 更新日志
 
+## 1.0.3 (2026-12-17)
+
+- 修复 `em-call-stage.uvue` 中 `<agora-call-group v-if="...">` 与 `<agora-call-one-to-one v-else-if="...">` 互斥分支共用 `:key="componentKey"` 触发 Vue / UTS 模板编译器 `v-if/else branches must use unique keys` 报错的问题（分别加 `'group:'` / `'single:'` 分支前缀区分，并保留通话切换销毁重建语义）
+
 ## 1.0.2 (2026-12-17)
 
 - 同步升级配套原生插件 `em-agora-rtc-uts-x` 至 `1.1.1`（修复 Vapor 页面内存泄漏、加固主线程回调、支持 `<native-view>` `@init` 前排队绑定与 Android Manifest 模块包名修正）

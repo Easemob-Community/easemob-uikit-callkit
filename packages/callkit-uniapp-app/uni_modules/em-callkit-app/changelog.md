@@ -1,5 +1,9 @@
 # 更新日志
 
+## 1.0.3 (2026-12-17)
+
+- 修复 `em-call-stage.nvue` 中 `<agora-call-group v-if="...">` 与 `<agora-call-one-to-one v-else-if="...">` 互斥分支共用 `:key="componentKey"` 触发 Vue 3 模板编译器 `v-if/else branches must use unique keys` 报错的问题（分别加 `'group:'` / `'single:'` 分支前缀区分，并保留通话切换销毁重建语义）
+
 ## 1.0.2 (2026-12-17)
 
 - 同步升级配套原生插件 `em-agora-rtc-uts` 至 `1.1.1`（加固 Android/iOS 原生事件与权限回调主线程派发、圆角布局重算及内存释放）

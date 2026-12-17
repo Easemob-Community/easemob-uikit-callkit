@@ -4,7 +4,7 @@
 		<agora-video-view v-if="previewActive && !mediaReady" ref="previewVideo" :style="previewVideoStyle"
 			:uid="0" render-mode="hidden" render-type="texture" @bind-error="handlePreviewBindError" />
 
-		<agora-call-group v-if="view.groupMode && mediaReady" ref="call" :key="componentKey" :app-id="view.appId"
+		<agora-call-group v-if="view.groupMode && mediaReady" ref="call" :key="'group:' + componentKey" :app-id="view.appId"
 			:channel-name="view.channelName" :token="view.token" :uid="view.uid" :media-type="view.mediaType"
 			:theme="theme" :auto-join="false" :columns="groupColumns" :show-controls="!view.ringing"
 			:title="groupStageTitle" :pending-participants="pendingGroupParticipants"
@@ -17,7 +17,7 @@
 			@audio-changed="handleAudioChanged" @video-changed="handleVideoChanged" />
 
 		<!-- 铃音统一由本组件播放，因此一对一组件的 ringtone-enabled 恒为 false。 -->
-		<agora-call-one-to-one v-else-if="mediaReady && !previewReleasing" ref="call" :key="componentKey" :app-id="view.appId"
+		<agora-call-one-to-one v-else-if="mediaReady && !previewReleasing" ref="call" :key="'single:' + componentKey" :app-id="view.appId"
 			:channel-name="view.channelName" :token="view.token" :uid="view.uid" :media-type="view.mediaType"
 			:theme="theme" :auto-join="false" :show-calling="true" :ringtone-enabled="false"
 			:calling-text="callingText" :calling-hangup-text="isIncoming ? rejectText : '取消'"

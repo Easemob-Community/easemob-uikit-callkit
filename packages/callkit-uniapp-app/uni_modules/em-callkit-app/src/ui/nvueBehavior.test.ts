@@ -4,7 +4,14 @@ import { createCallUiBridge } from './callUiBridge'
 import { attachCallStageHost, CALL_STAGE_ACTION } from './callStageHost'
 
 // Load Node-only test APIs without adding Node types to the App runtime package.
-const { readFileSync } = await vi.importActual<{ readFileSync(path: URL, encoding: 'utf8'): string }>('node:fs')
+const { readFileSync, readdirSync } = await vi.importActual<{
+  readFileSync(path: URL, encoding: 'utf8'): string
+  readdirSync(path: URL, options: { withFileTypes: true }): Array<{ name: string; isDirectory(): boolean }>
+}>('node:fs')
+const { parse: parseSfc, compileTemplate } = await vi.importActual<{
+  parse(source: string, options?: { filename?: string }): { descriptor: { template: { content: string } | null }; errors: unknown[] }
+  compileTemplate(options: { id: string; filename: string; source: string }): { errors: Array<Error | { message: string }> }
+}>('vue/compiler-sfc')
 const { runInNewContext } = await vi.importActual<{
   runInNewContext(code: string, globals: Record<string, unknown>, options: { filename: string }): any
 }>('node:vm')
@@ -533,5 +540,44 @@ describe('uni-app x uvue & composable UTS contract guards', () => {
       'utf8'
     )
     expect(xEntry).toContain('../em-call-stage/em-call-stage.uvue')
+  })
+
+  it('compiles every .nvue and .uvue template without Vue compiler errors (including unique v-if/else keys)', () => {
+    const collectTemplates = (dirUrl: URL): URL[] => {
+      const results: URL[] = []
+      for (const entry of readdirSync(dirUrl, { withFileTypes: true })) {
+        const child = new URL(entry.name + (entry.isDirectory() ? '/' : ''), dirUrl)
+        if (entry.isDirectory()) {
+          results.push(...collectTemplates(child))
+        } else if (entry.name.endsWith('.nvue') || entry.name.endsWith('.uvue')) {
+          results.push(child)
+        }
+      }
+      return results
+    }
+
+    const templateFiles = [
+      ...collectTemplates(new URL('../../components/', import.meta.url)),
+      ...collectTemplates(new URL('../../skills/', import.meta.url)),
+      new URL('../../../../pages/call/call.nvue', import.meta.url),
+      new URL('../../../../../callkit-uniappX-app/pages/call/call.uvue', import.meta.url)
+    ]
+
+    expect(templateFiles.length).toBeGreaterThanOrEqual(16)
+    for (const fileUrl of templateFiles) {
+      const source = readFileSync(fileUrl, 'utf8')
+      const { descriptor, errors: parseErrors } = parseSfc(source, { filename: fileUrl.pathname })
+      expect(parseErrors, `SFC parse error in ${fileUrl.pathname}`).toEqual([])
+      expect(descriptor.template, `Missing <template> in ${fileUrl.pathname}`).not.toBeNull()
+      const compiled = compileTemplate({
+        id: fileUrl.pathname,
+        filename: fileUrl.pathname,
+        source: descriptor.template!.content
+      })
+      expect(
+        compiled.errors.map((err) => (typeof err === 'object' && err && 'message' in err ? err.message : String(err))),
+        `Template compile error in ${fileUrl.pathname}`
+      ).toEqual([])
+    }
   })
 })
