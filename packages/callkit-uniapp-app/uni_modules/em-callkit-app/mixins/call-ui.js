@@ -147,7 +147,7 @@ export default {
       joinedUid: 0,
       audioMuted: this.initialAudioMuted,
       videoMuted: this.initialVideoMuted,
-      speakerphoneEnabled: this.mediaType === 'video',
+      speakerphoneEnabled: true,
       previewSuspended: false,
       previewAppQueue: Promise.resolve(),
       previewAppRunning: false,
@@ -429,6 +429,20 @@ export default {
             video: this.isVideo
           }
         })
+        // RtcCallSession 入房默认按 publishVideo 设音频路由（语音为听筒）；
+        // CallKit 音视频统一默认开启扬声器，目标态与 publishVideo 不同时在入房后覆盖路由。
+        if (!this.disposed && this.session && typeof this.session.setSpeakerphoneEnabled === 'function' &&
+          Boolean(this.speakerphoneEnabled) !== Boolean(this.isVideo)) {
+          try {
+            await this.session.setSpeakerphoneEnabled(Boolean(this.speakerphoneEnabled))
+          } catch (routeError) {
+            if (routeError && routeError.category === RTC_ERROR_CATEGORY.CANCELLED) throw routeError
+            rtcLogger.warn('DEFAULT AUDIO ROUTE OVERRIDE ERROR', {
+              enabled: Boolean(this.speakerphoneEnabled),
+              error: routeError
+            })
+          }
+        }
         return result
       } catch (error) {
         if (error && error.category === RTC_ERROR_CATEGORY.CANCELLED) {

@@ -1,19 +1,21 @@
 # em-callkit-app-x
 
-环信 CallKit SDK 5 的 UniApp X App 适配插件，提供一对一/群语音视频通话 UI、IM 与 Core 桥接、通话页状态中继和 Agora RTC 会话能力。插件使用 `.uvue`、composable 与 `em-agora-rtc-uts-x`，适用于 UniApp X 标准模式与蒸汽模式 Vapor。
+环信 CallKit SDK 5 的 UniApp X App 适配插件，提供一对一/群语音视频通话 UI、IM 与 Core 桥接、通话页状态中继和 Agora RTC 会话能力。插件使用 `.uvue`、composable 与 `em-agora-rtc-uts-x`，**仅适用于开启蒸汽模式（Vapor）的 UniApp X App 工程**。
+
+> **重要兼容性提示**：本插件依赖 `easemob-websdk` 5.x 与 `@easemob-community/callkit-core-v5`（JS 运行时），宿主 `manifest.json` 必须开启 `"uni-app-x": { "vapor": true }`；未开启 Vapor 的 `uni-app x` 标准模式（全量 UTS 原生编译）工程不支持直接导入本插件。
 
 ## 1. 平台与版本要求
 
 | 项目 | 要求 |
 |---|---|
-| HBuilderX / uni-app x | 5.34 或兼容的更新版本 |
+| HBuilderX / uni-app x | 5.34 或兼容的更新版本（开启 Vapor 蒸汽模式） |
 | Vue | Vue 3 |
 | Android | API 21 及以上 |
 | iOS | iOS 16 及以上 |
 | 页面类型 | `.uvue` |
 | 运行方式 | 自定义基座或正式 App 安装包 |
-| CallKit 插件版本 | 1.0.1 |
-| RTC 依赖版本 | 1.1.0 或兼容的更新版本 |
+| CallKit 插件版本 | 1.0.4 |
+| RTC 依赖版本 | 1.1.1 或兼容的更新版本 |
 
 不支持 H5、小程序、鸿蒙 NEXT、传统 nvue 页面和 Vue 2。插件不包含后台保活、系统来电、PushKit/CallKit、应用被杀后的唤醒或 RTC Token 自动续期。
 
@@ -190,6 +192,7 @@ UI Bridge 查询昵称头像时使用同步缓存。异步资料源应先调用 
 
 发布包包含：
 
+- `em-callkit-app-x`：同名插件入口组件，内部直接复用 `em-call-stage`，props 与事件完全一致。
 - `em-call-stage`：通话舞台、主叫预览、振铃、接听/拒绝操作条和一对一/群通话切换。
 - `agora-call-one-to-one`：一对一通话 UI。
 - `agora-call-group`：群通话网格、等待成员和视频小窗。
@@ -210,7 +213,7 @@ const theme = {
 }
 ```
 
-群通话网格默认 3 列，可通过 `groupColumns` 调整。操作条文案可通过 `acceptText`、`rejectText` 等属性配置。
+群通话网格在 1~4 人平铺时自适应最多 2 列（单卡居中 / `1×2` / 上2下1居中 / `2×2` 田字格），5 人及以上默认 3 列，可通过 `groupColumns`（1~4）调整。操作条文案可通过 `acceptText`、`rejectText` 等属性配置。
 
 ## 9. RTC 与原生视频约束
 
@@ -228,7 +231,7 @@ import * as rtc from '@/uni_modules/em-agora-rtc-uts-x/rtc-facade'
 1. 本地预览 UID 为 `0`，必须显式调用 `bindVideo(0)`。
 2. 同一时刻只能有一个原生视图绑定 `uid=0`。
 3. 远端视频使用 Core/Session 给出的数字 UID。
-4. 保留视图初始化期间的绑定重试，原生组件未就绪时可能返回 `-1`。
+4. `em-agora-rtc-uts-x` 1.1.1+ 在 `<native-view>` `@init` 前会自动排队 `bindVideo` 请求并在初始化后重放，同时保留失败重试兜底。
 5. 挂断和切页时先解绑视图，再销毁 Session 或 Engine。
 6. Android 默认使用 `texture`，不要随意改回 `surface`。
 7. 原生视图层级可能覆盖普通 UI，不能仅靠提高 CSS `z-index` 解决遮挡。
@@ -279,7 +282,7 @@ RTC 插件声明 Android 所需权限，但业务仍需在合适时机申请运�
 
 - 包内只声明 `em-agora-rtc-uts-x` 依赖。
 - 不包含 `.nvue`、mixin 和传统 RTC 高级 API 路径。
-- 标准模式与 Vapor 分别编译。
+- Vapor 蒸汽模式（`uni-app-x.vapor=true`）编译通过。
 - Android 与 iOS 分别进行一对一、群语音和群视频真机回归。
 - 验证主叫预览、接听交接、拒接、取消、挂断、重连、前后台、静音和摄像头切换。
 - 在空白 UniApp X 工程中从市场新装，确认只自动下载匹配的 RTC 插件。

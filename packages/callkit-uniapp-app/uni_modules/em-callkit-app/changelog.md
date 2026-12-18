@@ -1,5 +1,22 @@
 # 更新日志
 
+## 1.0.4 (2026-12-18)
+
+- 优化 `agora-call-group.nvue` 群音视频宫格排版：支持按人数自适应分栏（1人居中 / 2人 `1×2` / 3人上2下1居中 / 4人 `2×2` 田字格 / 5人起 3~4 列且不满整行尾行水平居中）、消除行末多余右间距使网格与主窗口严格对齐、群语音切换为 `1:1` 紧凑方卡（群视频保持 `3:4` 竖卡），并为本地“我”卡片补齐静音角标与昵称防溢出省略
+- 优化 `agora-call-one-to-one.nvue` 与 `em-call-stage.nvue` 一对一音视频布局：统一呼叫/振铃页为圆形图标按钮（主叫居中红色取消、被叫对称红色拒绝/绿色接听）并消除来电异步 `appId` 就绪时的双呼叫页闪切；补齐 1v1 语音通话与视频关摄像头态真实头像/首字母展示；对齐主叫等待右上角 `100×140` 预览浮窗坐标防止接通跳变；新增 1v1 视频远端静音提示条与小窗静音角标，并优化语音舞台纵向视觉重心
+- 调整音频通话（单聊/群聊语音）默认音频路由为开启扬声器（`speakerphoneEnabled = true`），通话中仍可手动切换听筒/扬声器
+
+## 1.0.3 (2026-12-17)
+
+- 修复 `em-call-stage.nvue` 中 `<agora-call-group v-if="...">` 与 `<agora-call-one-to-one v-else-if="...">` 互斥分支共用 `:key="componentKey"` 触发 Vue 3 模板编译器 `v-if/else branches must use unique keys` 报错的问题（分别加 `'group:'` / `'single:'` 分支前缀区分，并保留通话切换销毁重建语义）
+
+## 1.0.2 (2026-12-17)
+
+- 同步升级配套原生插件 `em-agora-rtc-uts` 至 `1.1.1`（加固 Android/iOS 原生事件与权限回调主线程派发、圆角布局重算及内存释放）
+- 对齐 DCloud 插件市场 `package.json` 平台兼容矩阵（明确仅面向传统 `uni-app` nvue，避免向 `uni-app x` 误推）
+- 补齐单聊接听回传 `calleeInfo` 昵称头像更新，以及来电/群成员资料异步预热后的 `refreshProfiles()` 自动刷新
+- 消除 `em-call-video-view` 包装组件对同步绑定错误的重复 `bind-error` 派发
+
 ## 1.0.1 (2026-12-08)
 
 - 新增内置 AI 快速接入技能包（`skills/em-callkit-app-integration/`），支持在 Claude Code、Cursor、Antigravity、Codex 等 AI 编程工具中一键完成环境预检、依赖安装、路由注册与原生权限配置
@@ -14,6 +31,6 @@
 - 基于 `easemob-websdk` 5.x 与 `@easemob-community/callkit-core-v5` 0.1.x，信令逻辑与平台无关
 - 配套 `em-agora-rtc-uts` 1.0.1，导入插件时由 HBuilderX 自动安装
 - `@easemob-community/callkit-core-v5` 与 `easemob-websdk` 为宿主 npm 依赖，需在项目根目录安装
-- 内置默认通话 UI：呼叫等待、通话中、最小化窗口、邀请通知与来电铃声
+- 内置默认通话 UI：呼叫等待、一对一双窗、群聊网格与来电/回铃声
 - 支持本地预览、前后台切换恢复预览、静音、扬声器/听筒切换与切换摄像头
 - 需要 HBuilderX 自定义基座或正式安装包，不支持 H5、小程序和 HarmonyOS NEXT

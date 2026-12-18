@@ -152,6 +152,19 @@ export class AgoraAppRtcAdapter implements RtcAdapter {
           throw cancelledError('joinChannel')
         }
 
+        // RtcCallSession 入房默认对纯语音走听筒；CallKit 音频通话统一默认开启扬声器。
+        if (!isVideo && typeof session.setSpeakerphoneEnabled === 'function') {
+          try {
+            await session.setSpeakerphoneEnabled(true)
+          } catch (routeError: any) {
+            if (routeError && routeError.category === 'cancelled') throw routeError
+            this.log('default audio speakerphone route failed', routeError)
+          }
+          if (generation !== this.generation || this.session !== session) {
+            throw cancelledError('joinChannel')
+          }
+        }
+
         this.joined = true
         this.joinedUid = result?.uid ?? uid
         this.reportJoined(this.joinedUid, generation)

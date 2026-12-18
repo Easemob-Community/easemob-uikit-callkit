@@ -159,7 +159,7 @@ describe('AgoraAppRtcAdapter', () => {
     expect(createSession).toHaveBeenCalledTimes(1)
     expect(first.session.join).toHaveBeenCalledTimes(1)
     expect(first.session.dispose).toHaveBeenCalledTimes(1)
-    expect(first.order).toEqual(['join', 'cancel', 'dispose'])
+    expect(first.order).toEqual(['join', 'speaker:true', 'cancel', 'dispose'])
     expect(adapter.isJoined).toBe(false)
     expect(reports).toEqual([])
 
@@ -378,7 +378,28 @@ describe('AgoraAppRtcAdapter', () => {
     expect(session.enableLocalVideo).toHaveBeenCalledWith(true)
     expect(session.startPreview).toHaveBeenCalled()
     expect(session.switchCamera).toHaveBeenCalled()
-    expect(session.setSpeakerphoneEnabled).toHaveBeenCalledWith(false)
+    expect(session.setSpeakerphoneEnabled).toHaveBeenNthCalledWith(1, true)
+    expect(session.setSpeakerphoneEnabled).toHaveBeenLastCalledWith(false)
+  })
+
+  it('音频通话入房后默认开启扬声器，蓝牙/系统路由失败仅记日志不打断入房', async () => {
+    const logger = vi.fn()
+    const { adapter, resolveJoin, session } = createAdapter({
+      resolveCallType: () => 'audio',
+      logger
+    })
+    vi.mocked(session.setSpeakerphoneEnabled).mockRejectedValueOnce(new Error('route locked by headset'))
+    const promise = adapter.joinChannel({ channel: 'ch', token: 't', uid: 1, appId: 'a' })
+    await flush()
+    resolveJoin(1)
+    await promise
+
+    expect(adapter.isJoined).toBe(true)
+    expect(session.setSpeakerphoneEnabled).toHaveBeenCalledWith(true)
+    expect(logger).toHaveBeenCalledWith(
+      '[AgoraAppRtcAdapter] default audio speakerphone route failed',
+      expect.any(Error)
+    )
   })
 
   it('串行执行命令，避免并发设备操作', async () => {

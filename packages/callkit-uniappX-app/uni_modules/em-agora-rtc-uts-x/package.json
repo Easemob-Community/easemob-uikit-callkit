@@ -2,8 +2,8 @@
   "id": "em-agora-rtc-uts-x",
   "name": "em-agora-rtc-uts-x",
   "displayName": "环信 Agora RTC（uni-app x）",
-  "version": "1.1.0",
-  "description": "环信 Agora RTC 4.x UTS 插件，支持 uni-app x、Promise 门面、通话状态机与诊断日志",
+  "version": "1.1.1",
+  "description": "环信 Agora RTC 4.x UTS 插件，支持 uni-app x 标准模式与蒸汽模式",
   "license": "MIT",
   "author": "Easemob",
   "types": "index.d.ts",
@@ -11,9 +11,10 @@
     "easemob",
     "agora",
     "rtc音视频",
-    "uni-app"
-],
-  "repository": "",
+    "uni-app-x",
+    "uts"
+  ],
+  "repository": "https://github.com/Easemob-Community/easemob-agora-UniApp-demo",
   "engines": {
     "HBuilderX": "^5.34",
     "uni-app-x": "^5.34",
@@ -24,24 +25,26 @@
     "encrypt": [],
     "platforms": {
       "client": {
+        "uni-app": {},
         "uni-app-x": {
           "app": {
             "android": {
               "minVersion": "21",
-              "extVersion": ""
+              "extVersion": "1.1.1"
             },
             "ios": {
               "minVersion": "16",
-              "extVersion": ""
+              "extVersion": "1.1.1"
             },
             "harmony": "x"
           },
           "mp": {
-            "weixin": "-"
+            "weixin": "x",
+            "alipay": "x"
           },
           "web": {
-            "chrome": "-",
-            "safari": "-"
+            "chrome": "x",
+            "safari": "x"
           }
         }
       },

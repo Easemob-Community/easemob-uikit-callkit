@@ -47,7 +47,7 @@ uni_modules/
 4. 在 `pages.json` 注册 `/pages/call/call`，可复制验证工程的 `pages/call/call.nvue`。
 5. 制作包含 Agora RTC 的自定义基座或正式安装包。RTC 插件升级后必须重新制作基座。
 
-当前发布清单版本为 1.0.1，配套验证的 RTC Release 为 1.0.1。后续升级以插件市场和 GitHub Release 的实际版本为准。
+当前发布清单版本为 1.0.4，配套验证的 RTC Release 为 1.1.1。后续升级以插件市场和 GitHub Release 的实际版本为准。
 
 ## 快速接入（推荐）
 
@@ -225,7 +225,7 @@ send(type) {
 |---|---|
 | `view` | 通话快照（`CallViewProps`），必须 |
 | `theme` | 透传 `AgoraCallTheme` |
-| `groupColumns` | 群聊网格列数，默认 3 |
+| `groupColumns` | 群聊网格最大列数（1~4，默认 3；1~4 人平铺自适应最多 2 列，5 人起按本列数排列） |
 | `acceptText` / `rejectText` | 操作条文案 |
 
 事件：`accept`、`refuse`、`hangup`、`audio-changed`、`video-changed`、`error`、`closed`。
@@ -233,8 +233,6 @@ send(type) {
 > `em-call-stage` 对本插件内置的 `agora-call-one-to-one` / `agora-call-group` 采用**显式 import**，
 > 不再依赖 easycom 对 `uni_modules` 下 `.nvue` 的自动扫描——后者在部分 HBuilderX
 > 版本或编译缓存下会漏，表现为 `Failed to resolve component`。
-
-已知限制：`agora-call-group` 的成员卡片标题写死为数字 UID，插件未提供 label 插槽，昵称需要宿主自建皮肤。
 
 ## 群聊音视频
 

@@ -23,7 +23,8 @@ import {
   AgoraVideoMirrorMode,
   AgoraVideoBitrateStandard
 } from 'AgoraRtcKit'
-import { NSObject } from 'Foundation'
+import { NSObject, Thread } from 'Foundation'
+import { DispatchQueue } from 'Dispatch'
 import { CGSize } from 'CoreGraphics'
 import { UIView, UIColor } from 'UIKit'
 import { CGAffineTransformMakeTranslation, CGAffineTransformIdentity } from 'CoreGraphics'
@@ -38,8 +39,21 @@ let rtcEngine : AgoraRtcEngineKit | null = null
 let currentAppId = ''
 let eventCallback : RtcEventCallback | null = null
 
+/** Agora 与 AVFoundation 异步回调可能运行在后台队列，统一派发回主线程，避免 uni-app x 标准模式跨线程操作 UIKit。 */
+function runOnMainThread(action : () => void) {
+  if (Thread.isMainThread) {
+    action()
+  } else {
+    DispatchQueue.main.async(execute = () : void => {
+      action()
+    })
+  }
+}
+
 function emit(event : string, data : UTSJSONObject = {} as UTSJSONObject) {
-  eventCallback?.(event, data)
+  runOnMainThread(() => {
+    eventCallback?.(event, data)
+  })
 }
 
 class AgoraRtcEventHandler extends NSObject implements AgoraRtcEngineDelegate {
@@ -101,24 +115,29 @@ export function requestPermissions(options : PermissionOptions, callback : (gran
   // 布尔场景一律用 `!=`。
   const wantVideo = options.video != false
   const wantAudio = options.audio != false
+  const notifyResult = (granted : boolean) => {
+    runOnMainThread(() => {
+      callback(granted)
+    })
+  }
   if (!wantVideo && !wantAudio) {
-    callback(true)
+    notifyResult(true)
     return
   }
   if (wantVideo) {
     AVCaptureDevice.requestAccess(for = AVMediaType.video, completionHandler = (videoGranted : boolean) => {
       if (!wantAudio) {
-        callback(videoGranted)
+        notifyResult(videoGranted)
         return
       }
       AVCaptureDevice.requestAccess(for = AVMediaType.audio, completionHandler = (audioGranted : boolean) => {
-        callback(videoGranted && audioGranted)
+        notifyResult(videoGranted && audioGranted)
       })
     })
     return
   }
   AVCaptureDevice.requestAccess(for = AVMediaType.audio, completionHandler = (audioGranted : boolean) => {
-    callback(audioGranted)
+    notifyResult(audioGranted)
   })
 }
 
@@ -297,7 +316,6 @@ export function clearVideoView(uid : number) : number {
  */
 // #ifdef UNI-APP-X
 export class AgoraVideoView {
-  private element : UniNativeViewElement
   private videoView : UIView | null = null
   private hasBound = false
   private boundUid = 0
@@ -306,20 +324,23 @@ export class AgoraVideoView {
   private cornerRadius : number = 0
 
   constructor(element : UniNativeViewElement, renderType : string, cornerRadius : number) {
-    // 与官方 native-button 一致：先初始化自有字段，再调用 super.init()。
-    this.element = element
+    // 与官方 native-button 一致：先初始化自有字段，再调用 super.init()；不长期持有 element 避免跨桥引用链驻留。
     this.renderType = renderType
     this.cornerRadius = cornerRadius
     super.init()
-    this.bindNativeView()
+    this.bindNativeView(element)
   }
 
-  private bindNativeView() {
+  private bindNativeView(element : UniNativeViewElement) {
     const view = new UIView()
     view.backgroundColor = UIColor.black
-    this.element.bindIOSView(view)
+    element.bindIOSView(view)
     this.videoView = view
     this.applyCornerRadius()
+  }
+
+  getBoundUid() : number {
+    return this.boundUid
   }
 
   /** uid=0 绑定本地预览，uid>0 绑定远端用户；返回原生错误码，0 表示成功。 */
