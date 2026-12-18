@@ -1,11 +1,14 @@
 # 更新日志
 
-## 1.0.3 (2026-12-18)
+## 1.0.4 (2026-12-18)
 
-- 修复 `em-call-stage.nvue` 中 `<agora-call-group v-if="...">` 与 `<agora-call-one-to-one v-else-if="...">` 互斥分支共用 `:key="componentKey"` 触发 Vue 3 模板编译器 `v-if/else branches must use unique keys` 报错的问题（分别加 `'group:'` / `'single:'` 分支前缀区分，并保留通话切换销毁重建语义）
 - 优化 `agora-call-group.nvue` 群音视频宫格排版：支持按人数自适应分栏（1人居中 / 2人 `1×2` / 3人上2下1居中 / 4人 `2×2` 田字格 / 5人起 3~4 列且不满整行尾行水平居中）、消除行末多余右间距使网格与主窗口严格对齐、群语音切换为 `1:1` 紧凑方卡（群视频保持 `3:4` 竖卡），并为本地“我”卡片补齐静音角标与昵称防溢出省略
 - 优化 `agora-call-one-to-one.nvue` 与 `em-call-stage.nvue` 一对一音视频布局：统一呼叫/振铃页为圆形图标按钮（主叫居中红色取消、被叫对称红色拒绝/绿色接听）并消除来电异步 `appId` 就绪时的双呼叫页闪切；补齐 1v1 语音通话与视频关摄像头态真实头像/首字母展示；对齐主叫等待右上角 `100×140` 预览浮窗坐标防止接通跳变；新增 1v1 视频远端静音提示条与小窗静音角标，并优化语音舞台纵向视觉重心
 - 调整音频通话（单聊/群聊语音）默认音频路由为开启扬声器（`speakerphoneEnabled = true`），通话中仍可手动切换听筒/扬声器
+
+## 1.0.3 (2026-12-17)
+
+- 修复 `em-call-stage.nvue` 中 `<agora-call-group v-if="...">` 与 `<agora-call-one-to-one v-else-if="...">` 互斥分支共用 `:key="componentKey"` 触发 Vue 3 模板编译器 `v-if/else branches must use unique keys` 报错的问题（分别加 `'group:'` / `'single:'` 分支前缀区分，并保留通话切换销毁重建语义）
 
 ## 1.0.2 (2026-12-17)
 

@@ -47,7 +47,7 @@ uni_modules/
 4. 在 `pages.json` 注册 `/pages/call/call`，可复制验证工程的 `pages/call/call.nvue`。
 5. 制作包含 Agora RTC 的自定义基座或正式安装包。RTC 插件升级后必须重新制作基座。
 
-当前发布清单版本为 1.0.3，配套验证的 RTC Release 为 1.1.1。后续升级以插件市场和 GitHub Release 的实际版本为准。
+当前发布清单版本为 1.0.4，配套验证的 RTC Release 为 1.1.1。后续升级以插件市场和 GitHub Release 的实际版本为准。
 
 ## 快速接入（推荐）
 
