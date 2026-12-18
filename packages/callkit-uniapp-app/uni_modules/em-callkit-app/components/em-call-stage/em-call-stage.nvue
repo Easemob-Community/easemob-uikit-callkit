@@ -32,7 +32,7 @@
 		-->
 		<agora-call-one-to-one v-else-if="mediaReady && !previewReleasing" ref="call" :key="'single:' + componentKey" :app-id="view.appId"
 			:channel-name="view.channelName" :token="view.token" :uid="view.uid" :media-type="view.mediaType"
-			:theme="theme" :auto-join="false" :show-calling="true" :ringtone-enabled="false"
+			:theme="theme" :auto-join="false" :show-calling="!showRingingCover" :ringtone-enabled="false"
 			:calling-text="callingText" :calling-hangup-text="isIncoming ? rejectText : '取消'"
 			:call-direction="view.callDirection" :ringing="view.ringing"
 			:remote-name="view.remoteName" :remote-avatar="view.remoteAvatar"
@@ -44,55 +44,78 @@
 			@hangup="handleHangup" @error="handleError"
 			@audio-changed="handleAudioChanged" @video-changed="handleVideoChanged">
 			<template #control-extra>
-				<view v-if="ringingVisible && !view.groupMode && !waiting" class="ringing-actions">
-					<view class="action-btn" :style="{ backgroundColor: colors.danger }" @click="handleHangup">
-						<text class="action-text" :style="{ color: colors.text }">{{ isIncoming ? rejectText : '取消' }}</text>
+				<view v-if="ringingVisible && !view.groupMode && !waiting && !showRingingCover"
+					class="ringing-actions" :style="ringingActionsRowStyle">
+					<view class="ring-action-item" @click="handleHangup">
+						<view class="ring-action-circle" :style="{ backgroundColor: colors.danger }">
+							<agora-call-icon name="hangup" :size="34" />
+						</view>
+						<text class="ring-action-label" :style="{ color: colors.text }">{{ isIncoming ? rejectText : '取消' }}</text>
 					</view>
-					<view v-if="isIncoming" class="action-btn" :style="{ backgroundColor: colors.accent }" @click="accept">
-						<text class="action-text" :style="{ color: colors.text }">{{ acceptText }}</text>
+					<view v-if="isIncoming" class="ring-action-item" @click="accept">
+						<view class="ring-action-circle" :style="{ backgroundColor: colors.accept }">
+							<agora-call-icon name="accept" :size="32" />
+						</view>
+						<text class="ring-action-label" :style="{ color: colors.text }">{{ acceptText }}</text>
 					</view>
 				</view>
 			</template>
 		</agora-call-one-to-one>
 
 		<!--
-			振铃遮罩：只覆盖两类无法复用插件呼叫页的场景：
-			1. 主叫刚发出邀请时拿不到 appId/uid，agora-call-one-to-one 还没挂载；
-			2. 群聊（agora-call-group 没有呼叫页和振铃）。
-			单聊来电与呼出接通后都走插件自带的微信式呼叫页；铃音由本组件统一播，
-			遮罩只挡视觉，不影响声音。
+			振铃与主叫等待遮罩：
+			1. 主叫刚发出邀请尚未拿到入房参数；
+			2. 单聊/群聊来电振铃（保持同一套圆形头像与圆形按钮直至用户点接听，避免异步解析 appId 时双呼叫页闪切）。
+			铃音由本组件统一播放，遮罩只负责视觉与操作。
 		-->
 		<view v-if="showRingingCover" class="incoming-cover" :style="coverStyle">
-			<view v-if="previewActive" class="preview-body">
-				<text class="preview-name" :style="{ color: colors.text }">{{ remoteLabel }}</text>
-				<text class="preview-hint" :style="{ color: colors.muted }">{{ hintText }}</text>
+			<view v-if="previewActive" class="preview-body" :style="previewBodyStyle">
+				<view class="preview-pill">
+					<text class="preview-name" :style="{ color: colors.text }">{{ remoteLabel }}</text>
+					<text class="preview-hint" :style="{ color: colors.muted }">{{ hintText }}</text>
+				</view>
 			</view>
-			<view v-else class="cover-main">
-				<view class="cover-avatar" :style="{ backgroundColor: colors.placeholder }">
-					<image v-if="view.remoteAvatar" class="cover-avatar-image" :src="view.remoteAvatar" mode="aspectFill" />
-					<text v-else class="cover-avatar-text" :style="{ color: colors.accent }">{{ avatarInitial }}</text>
+			<view v-else class="cover-main" :style="coverMainStyle">
+				<view class="cover-avatar" :style="{ backgroundColor: hasRemoteAvatar ? colors.placeholder : colors.accent }">
+					<image v-if="hasRemoteAvatar" class="cover-avatar-image" :src="view.remoteAvatar"
+						mode="aspectFill" @error="remoteAvatarFailed = true" />
+					<text v-else class="cover-avatar-text" :style="{ color: colors.text }">{{ avatarInitial }}</text>
 				</view>
 				<text class="cover-name" :style="{ color: colors.text }">{{ remoteLabel }}</text>
 				<text class="cover-hint" :style="{ color: colors.muted }">{{ hintText }}</text>
 			</view>
 
-			<view v-if="!waiting" class="cover-actions" :style="{ paddingBottom: actionsPadding + 'px' }">
-				<view v-if="isIncoming" class="action-btn" :style="{ backgroundColor: colors.danger }" @click="refuse">
-					<text class="action-text" :style="{ color: colors.text }">{{ rejectText }}</text>
-				</view>
-				<view v-if="isIncoming" class="action-btn" :style="{ backgroundColor: colors.accent }" @click="accept">
-					<text class="action-text" :style="{ color: colors.text }">{{ acceptText }}</text>
-				</view>
-				<view v-else class="action-btn" :style="{ backgroundColor: colors.danger }" @click="hangup">
-					<text class="action-text" :style="{ color: colors.text }">取消</text>
+			<view v-if="!waiting" class="cover-actions" :style="coverActionsStyle">
+				<template v-if="isIncoming">
+					<view class="ring-action-item" @click="refuse">
+						<view class="ring-action-circle" :style="{ backgroundColor: colors.danger }">
+							<agora-call-icon name="hangup" :size="34" />
+						</view>
+						<text class="ring-action-label" :style="{ color: colors.text }">{{ rejectText }}</text>
+					</view>
+					<view class="ring-action-item" @click="accept">
+						<view class="ring-action-circle" :style="{ backgroundColor: colors.accept }">
+							<agora-call-icon name="accept" :size="32" />
+						</view>
+						<text class="ring-action-label" :style="{ color: colors.text }">{{ acceptText }}</text>
+					</view>
+				</template>
+				<view v-else class="ring-action-item" @click="hangup">
+					<view class="ring-action-circle ring-action-circle-single" :style="{ backgroundColor: colors.danger }">
+						<agora-call-icon name="hangup" :size="34" />
+					</view>
+					<text class="ring-action-label" :style="{ color: colors.text }">取消</text>
 				</view>
 			</view>
 		</view>
 
-		<!-- 相对全屏舞台定位，不随遮罩里的昵称和提示文字居中偏移。 -->
-		<view v-if="showWaitingRemotePreview" class="preview-remote" :style="{ backgroundColor: colors.placeholder }">
-			<image v-if="view.remoteAvatar" class="preview-remote-image" :src="view.remoteAvatar" mode="aspectFill" />
-			<text v-else class="preview-remote-text" :style="{ color: colors.accent }">{{ avatarInitial }}</text>
+		<!-- 相对全屏舞台定位：尺寸与位置严格对齐 agora-call-one-to-one 的右上角 100×140 小窗，接通交棒零跳变。 -->
+		<view v-if="showWaitingRemotePreview" class="preview-remote" :style="previewRemoteStyle">
+			<image v-if="hasRemoteAvatar" class="preview-remote-image" :src="view.remoteAvatar"
+				mode="aspectFill" @error="remoteAvatarFailed = true" />
+			<view v-else class="preview-remote-badge" :style="{ backgroundColor: colors.accent }">
+				<text class="preview-remote-text" :style="{ color: colors.text }">{{ avatarInitial }}</text>
+			</view>
 		</view>
 	</view>
 </template>
@@ -103,6 +126,7 @@
 // 这类问题在真机上排查成本很高，直接 import 最省事。
 import AgoraCallOneToOne from '../agora-call-one-to-one/agora-call-one-to-one.nvue'
 import AgoraCallGroup from '../agora-call-group/agora-call-group.nvue'
+import AgoraCallIcon from '../agora-call-icon/agora-call-icon.nvue'
 import * as rtc from '../../../em-agora-rtc-uts/index.js'
 
 /**
@@ -154,7 +178,8 @@ export default {
 	name: 'em-call-stage',
 	components: {
 		AgoraCallOneToOne,
-		AgoraCallGroup
+		AgoraCallGroup,
+		AgoraCallIcon
 	},
 	props: {
 		/** 宿主推送的通话快照，纯 JSON（CallViewProps） */
@@ -208,7 +233,8 @@ export default {
 			previewStartPromise: null,
 			previewStopPromise: null,
 			previewBindTimer: null,
-			previewRebindTimer: null
+			previewRebindTimer: null,
+			remoteAvatarFailed: false
 		}
 	},
 	computed: {
@@ -226,7 +252,10 @@ export default {
 			return Boolean(this.view.visible && this.view.ringing)
 		},
 		showRingingCover() {
-			return this.ringingVisible && (this.view.groupMode || !this.mediaReady)
+			return this.ringingVisible && (this.view.groupMode || this.isIncoming || !this.mediaReady)
+		},
+		hasRemoteAvatar() {
+			return Boolean(this.view.remoteAvatar && !this.remoteAvatarFailed)
 		},
 		showWaitingRemotePreview() {
 			return this.showRingingCover && this.previewWanted && this.previewActive
@@ -321,6 +350,7 @@ export default {
 				text: theme.textColor || '#ffffff',
 				muted: theme.mutedTextColor || 'rgba(255, 255, 255, 0.72)',
 				accent: theme.accentColor || '#4d7cfe',
+				accept: theme.acceptColor || '#34c759',
 				danger: theme.dangerColor || '#ff3b30',
 				placeholder: theme.placeholderBackgroundColor || '#1b1e25',
 				background: theme.backgroundColor || '#0b0b0f'
@@ -332,6 +362,41 @@ export default {
 		coverStyle() {
 			// 本地预览铺在遮罩下时遮罩必须透明，否则画面被整块背景挡住
 			return { backgroundColor: this.previewActive ? 'transparent' : this.colors.background }
+		},
+		safeTop() {
+			try {
+				const info = uni.getSystemInfoSync()
+				return Number(info && info.safeAreaInsets && info.safeAreaInsets.top) || 0
+			} catch (error) {
+				return 0
+			}
+		},
+		previewRemoteStyle() {
+			return {
+				top: (this.safeTop + 62) + 'px',
+				backgroundColor: this.colors.placeholder
+			}
+		},
+		coverMainStyle() {
+			return {
+				paddingBottom: (this.actionsPadding + 200) + 'px'
+			}
+		},
+		previewBodyStyle() {
+			return {
+				bottom: (this.actionsPadding + 146) + 'px'
+			}
+		},
+		coverActionsStyle() {
+			return {
+				paddingBottom: (this.actionsPadding + 22) + 'px',
+				justifyContent: this.isIncoming ? 'space-around' : 'center'
+			}
+		},
+		ringingActionsRowStyle() {
+			return {
+				justifyContent: this.isIncoming ? 'space-around' : 'center'
+			}
 		},
 		previewVideoStyle() {
 			// UTS 原生组件不识别外部 class 与百分比尺寸，必须给 px 实值；
@@ -365,6 +430,9 @@ export default {
 		}
 	},
 	watch: {
+		'view.remoteAvatar'() {
+			this.remoteAvatarFailed = false
+		},
 		'view.shouldJoin'(next) {
 			if (!next) return
 			if (!this.previewActive && !this.previewStarting) {
@@ -968,7 +1036,7 @@ export default {
 	right: 0;
 	top: 0;
 	bottom: 0;
-	z-index: 2;
+	z-index: 10;
 	align-items: center;
 	justify-content: center;
 	padding-left: 24px;
@@ -985,7 +1053,7 @@ export default {
 	margin-bottom: 20px;
 	border-width: 2px;
 	border-style: solid;
-	border-color: rgba(255, 255, 255, 0.12);
+	border-color: rgba(255, 255, 255, 0.14);
 }
 
 .cover-avatar-image {
@@ -1005,6 +1073,9 @@ export default {
 	line-height: 30px;
 	margin-bottom: 10px;
 	text-align: center;
+	max-width: 280px;
+	lines: 1;
+	text-overflow: ellipsis;
 }
 
 .cover-hint {
@@ -1018,41 +1089,57 @@ export default {
 }
 
 .preview-body {
+	position: absolute;
+	left: 24px;
+	right: 24px;
 	align-items: center;
-	padding-left: 24px;
-	padding-right: 24px;
+}
+
+.preview-pill {
+	align-items: center;
+	padding: 10px 20px;
+	border-radius: 16px;
+	background-color: rgba(0, 0, 0, 0.38);
 }
 
 .preview-remote {
 	position: absolute;
-	/* 宿主页已避让状态栏；对齐 iOS 导航栏高度 44 + 间距 12。 */
-	top: 56px;
-	right: 12px;
-	width: 108px;
-	height: 192px;
-	border-radius: 12px;
+	right: 16px;
+	width: 100px;
+	height: 140px;
+	border-radius: 10px;
 	align-items: center;
 	justify-content: center;
 	overflow: hidden;
-	z-index: 3;
+	z-index: 11;
 }
 
 .preview-remote-image {
-	width: 108px;
-	height: 192px;
+	width: 100px;
+	height: 140px;
+}
+
+.preview-remote-badge {
+	width: 44px;
+	height: 44px;
+	border-radius: 22px;
+	align-items: center;
+	justify-content: center;
 }
 
 .preview-remote-text {
-	font-size: 34px;
-	line-height: 40px;
+	font-size: 18px;
+	line-height: 44px;
 	text-align: center;
 }
 
 .preview-name {
-	margin-top: 10px;
 	font-size: 18px;
 	line-height: 24px;
 	text-align: center;
+	max-width: 260px;
+	lines: 1;
+	text-overflow: ellipsis;
 }
 
 .preview-hint {
@@ -1069,31 +1156,41 @@ export default {
 	bottom: 0;
 	flex-direction: row;
 	align-items: center;
-	padding-top: 40px;
-	padding-left: 26px;
-	padding-right: 26px;
+	padding-left: 36px;
+	padding-right: 36px;
 }
 
 .ringing-actions {
 	flex-direction: row;
 	align-items: center;
+	padding-left: 20px;
+	padding-right: 20px;
 	margin-top: 12px;
 }
 
-.action-btn {
-	flex: 1;
-	height: 50px;
-	border-radius: 25px;
-	flex-direction: row;
+.ring-action-item {
 	align-items: center;
 	justify-content: center;
-	margin-left: 6px;
-	margin-right: 6px;
 }
 
-.action-text {
-	font-size: 16px;
-	line-height: 22px;
+.ring-action-circle {
+	width: 72px;
+	height: 72px;
+	border-radius: 36px;
+	align-items: center;
+	justify-content: center;
+}
+
+.ring-action-circle-single {
+	width: 76px;
+	height: 76px;
+	border-radius: 38px;
+}
+
+.ring-action-label {
+	margin-top: 8px;
+	font-size: 12px;
+	line-height: 18px;
 	text-align: center;
 }
 </style>

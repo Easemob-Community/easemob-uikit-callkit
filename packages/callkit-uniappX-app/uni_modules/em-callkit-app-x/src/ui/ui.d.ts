@@ -46,6 +46,8 @@ export interface AgoraCallTheme {
   controlMutedColor ?: string
   /** 强调色：加入/重试按钮、占位头像 */
   accentColor ?: string
+  /** 接听色：来电接听圆形按钮，默认 #34c759 */
+  acceptColor ?: string
   /** 危险色：结束通话按钮 */
   dangerColor ?: string
   /** 呼叫页背景（音频无背景图时） */
@@ -133,11 +135,11 @@ export interface AgoraCallOneToOneProps extends AgoraCallProps {
 }
 
 export interface AgoraCallGroupProps extends AgoraCallProps {
-  /** 1～4，默认 3；默认皮肤一行展示三个网格卡片。 */
+  /** 1～4，默认 3；1～4 人平铺时自适应最多 2 列（单卡居中 / 1×2 / 上2下1 / 2×2 田字格），5 人起或展开主窗口缩略行按本列数排列。 */
   columns ?: number
   /** 仅限制默认 UI 展示人数；0 不限制，不改变订阅行为。 */
   maxRemoteUsers ?: number
-  /** 网格卡片宽高比（宽 / 高），默认 3:4。 */
+  /** 网格卡片宽高比（宽 / 高）；未传或 <= 0 时视频默认 3:4、语音默认 1:1。 */
   cardAspectRatio ?: number
   /** [callkit-patch] 已邀请但尚未入房的成员；仅渲染占位卡片，不绑定 RTC 视频。 */
   pendingParticipants ?: Array<{

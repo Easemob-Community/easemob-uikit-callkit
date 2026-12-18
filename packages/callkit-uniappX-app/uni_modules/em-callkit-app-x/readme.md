@@ -213,7 +213,7 @@ const theme = {
 }
 ```
 
-群通话网格默认 3 列，可通过 `groupColumns` 调整。操作条文案可通过 `acceptText`、`rejectText` 等属性配置。
+群通话网格在 1~4 人平铺时自适应最多 2 列（单卡居中 / `1×2` / 上2下1居中 / `2×2` 田字格），5 人及以上默认 3 列，可通过 `groupColumns`（1~4）调整。操作条文案可通过 `acceptText`、`rejectText` 等属性配置。
 
 ## 9. RTC 与原生视频约束
 

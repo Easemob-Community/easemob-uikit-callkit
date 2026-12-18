@@ -10,15 +10,19 @@
 				:style="stageStyle" @bind-error="reportVideoBindError" />
 			<view v-if="!mainVideoOn" class="placeholder" :style="[stageStyle, placeholderStyle]">
 				<slot v-if="mainUid === 0" name="local-placeholder" :uid="localUid" :muted="videoMuted">
-					<view class="avatar-circle">
-						<agora-call-icon name="user" :size="46" />
+					<view class="avatar-circle" :style="accentStyle">
+						<text class="placeholder-avatar-text">我</text>
 					</view>
 					<text class="placeholder-text" :style="mutedTextStyle">本地摄像头已关闭</text>
 				</slot>
 				<slot v-else name="remote-placeholder" :uid="remoteUid" :video-off="remoteVideoOff">
-					<view class="avatar-circle">
-						<agora-call-icon name="user" :size="46" />
+					<view class="avatar-circle" :style="hasRemoteAvatar ? null : (remoteInitial ? accentStyle : null)">
+						<image v-if="hasRemoteAvatar" class="placeholder-avatar-image"
+							:src="callingAvatar" mode="aspectFill" @error="callingAvatarFailed = true" />
+						<text v-else-if="remoteInitial" class="placeholder-avatar-text">{{ remoteInitial }}</text>
+						<agora-call-icon v-else name="user" :size="46" />
 					</view>
+					<text v-if="remoteName" class="placeholder-name" :style="textStyle">{{ remoteName }}</text>
 					<text class="placeholder-text" :style="mutedTextStyle">对方摄像头已关闭</text>
 				</slot>
 			</view>
@@ -26,11 +30,31 @@
 			<!-- 视频舞台点击层：只负责切换 chrome，不挡住小窗和控件。 -->
 			<view v-if="isVideo && !callingVisible" class="stage-tap" @click="onStageTap" />
 
+			<view v-if="remoteUid && remoteAudioMuted && !callingVisible && mainUid !== 0"
+				class="remote-mute-banner" :style="{ top: remoteMuteTop + 'px' }">
+				<view class="remote-mute-pill">
+					<agora-call-icon name="microphone-off" :size="14" />
+					<text class="remote-mute-text">对方麦克风已关闭</text>
+				</view>
+			</view>
+
 			<view v-if="remoteUid" class="small-window" :style="smallWindowStyle">
 				<agora-video-view ref="smallVideo" :uid="smallUid" renderMode="hidden" renderType="texture"
 					:cornerRadius="10" :style="smallVideoStyle" @bind-error="reportVideoBindError" />
 				<view v-if="!smallVideoOn" class="placeholder small-placeholder" :style="[smallVideoStyle, placeholderStyle]">
-					<text class="placeholder-text" :style="mutedTextStyle">摄像头已关闭</text>
+					<view v-if="smallUid === 0" class="small-avatar" :style="accentStyle">
+						<text class="small-avatar-text">我</text>
+					</view>
+					<view v-else class="small-avatar" :style="hasRemoteAvatar ? null : (remoteInitial ? accentStyle : null)">
+						<image v-if="hasRemoteAvatar" class="small-avatar-image"
+							:src="callingAvatar" mode="aspectFill" @error="callingAvatarFailed = true" />
+						<text v-else-if="remoteInitial" class="small-avatar-text">{{ remoteInitial }}</text>
+						<agora-call-icon v-else name="user" :size="22" />
+					</view>
+					<text class="small-placeholder-text" :style="mutedTextStyle">已关摄像头</text>
+				</view>
+				<view v-if="smallWindowAudioMuted" class="small-mute-badge">
+					<agora-call-icon name="microphone-off" :size="13" />
 				</view>
 				<!-- 原生视频可能消费触摸事件，透明手势层统一处理拖动和点击交换。 -->
 				<view class="small-window-gesture" @touchstart="onSmallWindowTouchStart"
@@ -44,11 +68,14 @@
 				:video-off="remoteVideoOff" />
 		</view>
 
-		<!-- 语音舞台：圆形头像 + 名称 + 通话时长；呼叫页显示时让位给呼叫页 -->
+		<!-- 语音舞台：圆形真实头像/首字母 + 名称 + 状态；呼叫页显示时让位给呼叫页 -->
 		<view v-else-if="!callingVisible" class="audio-stage" :style="audioStageStyle">
-			<view class="audio-avatar" :style="placeholderStyle">
+			<view class="audio-avatar" :style="hasRemoteAvatar ? placeholderStyle : (remoteInitial ? accentStyle : placeholderStyle)">
 				<slot name="remote-placeholder" :uid="remoteUid" :video-off="true">
-					<agora-call-icon name="user" :size="54" />
+					<image v-if="hasRemoteAvatar" class="audio-avatar-image"
+						:src="callingAvatar" mode="aspectFill" @error="callingAvatarFailed = true" />
+					<text v-else-if="remoteInitial" class="audio-avatar-text">{{ remoteInitial }}</text>
+					<agora-call-icon v-else name="user" :size="54" />
 				</slot>
 			</view>
 			<text class="audio-name" :style="textStyle">{{ audioName }}</text>
@@ -70,9 +97,10 @@
 				<view class="calling-scrim" :style="callingScrimStyle" />
 				<view class="calling-content" :style="callingContentStyle">
 					<slot name="calling-avatar" :name="callingName" :avatar="callingAvatar">
-						<view class="calling-avatar" :style="callingAvatarStyle">
-							<image v-if="callingAvatar && !callingAvatarFailed" class="calling-avatar-image"
+						<view class="calling-avatar" :style="hasRemoteAvatar ? callingAvatarStyle : (remoteInitial ? accentStyle : callingAvatarStyle)">
+							<image v-if="hasRemoteAvatar" class="calling-avatar-image"
 								:src="callingAvatar" mode="aspectFill" @error="callingAvatarFailed = true" />
+							<text v-else-if="remoteInitial" class="calling-avatar-text">{{ remoteInitial }}</text>
 							<agora-call-icon v-else name="user" :size="52" />
 						</view>
 					</slot>
@@ -388,6 +416,9 @@
 			statusTop() {
 				return this.headerHeight + 6
 			},
+			remoteMuteTop() {
+				return this.safeAreaTop + 44
+			},
 			stageStyle() {
 				return {
 					width: this.windowWidth + 'px',
@@ -408,9 +439,9 @@
 				}
 			},
 			audioStageStyle() {
-				// 让头像组落在控制栏上方的视觉中心，与设计稿一致。
+				// 单行控制栏实际高度约 140px，留 200px 让头像组落在控制栏上方的舒适视觉中心（兼容小屏机型）。
 				return {
-					paddingBottom: (this.safeAreaBottom + 330) + 'px'
+					paddingBottom: (this.safeAreaBottom + 200) + 'px'
 				}
 			},
 			audioName() {
@@ -465,6 +496,13 @@
 			callingAvatar() {
 				return this.remoteAvatar || ''
 			},
+			hasRemoteAvatar() {
+				return Boolean(this.callingAvatar && !this.callingAvatarFailed)
+			},
+			remoteInitial() {
+				const name = String(this.remoteName || '').trim()
+				return name ? name.slice(0, 1) : ''
+			},
 			callingOverlayStyle() {
 				return {
 					// 视频背景是本地预览，保持透明；音频没有原生画面，使用主题背景色。
@@ -478,9 +516,9 @@
 				}
 			},
 			callingContentStyle() {
-				// 给底部控制栏留出空间，让头像落在屏幕上三分之一附近。
+				// 与振铃遮罩及语音舞台对齐，接通切换时头像不发生纵向跳变。
 				return {
-					paddingBottom: (this.safeAreaBottom + (this.isVideo ? 300 : 330)) + 'px'
+					paddingBottom: (this.safeAreaBottom + (this.isVideo ? 240 : 200)) + 'px'
 				}
 			},
 			callingAvatarStyle() {
@@ -575,6 +613,9 @@
 			},
 			smallVideoOn() {
 				return this.smallUid === 0 ? !this.videoMuted : !this.remoteVideoOff
+			},
+			smallWindowAudioMuted() {
+				return this.smallUid === 0 ? Boolean(this.audioMuted) : Boolean(this.remoteAudioMuted)
 			}
 		},
 		watch: {
@@ -1407,11 +1448,58 @@
 		background-color: rgba(255, 255, 255, 0.12);
 		align-items: center;
 		justify-content: center;
+		overflow: hidden;
+	}
+
+	.placeholder-avatar-image {
+		width: 92px;
+		height: 92px;
+		border-radius: 46px;
+	}
+
+	.placeholder-avatar-text {
+		color: #ffffff;
+		font-size: 32px;
+		line-height: 92px;
+		text-align: center;
+	}
+
+	.placeholder-name {
+		margin-top: 16px;
+		font-size: 18px;
+		font-weight: 500;
+		text-align: center;
+		max-width: 240px;
+		lines: 1;
+		text-overflow: ellipsis;
 	}
 
 	.placeholder-text {
-		margin-top: 14px;
+		margin-top: 10px;
 		font-size: 14px;
+	}
+
+	.remote-mute-banner {
+		position: absolute;
+		left: 80px;
+		right: 80px;
+		align-items: center;
+		justify-content: center;
+		z-index: 4;
+	}
+
+	.remote-mute-pill {
+		flex-direction: row;
+		align-items: center;
+		padding: 4px 10px;
+		border-radius: 14px;
+		background-color: rgba(0, 0, 0, 0.5);
+	}
+
+	.remote-mute-text {
+		margin-left: 5px;
+		color: rgba(255, 255, 255, 0.9);
+		font-size: 12px;
 	}
 
 	.small-window {
@@ -1431,7 +1519,7 @@
 		width: 100px;
 		height: 140px;
 		background-color: transparent;
-		z-index: 2;
+		z-index: 3;
 	}
 
 	.small-placeholder {
@@ -1439,6 +1527,48 @@
 		left: 0;
 		top: 0;
 		z-index: 1;
+	}
+
+	.small-avatar {
+		width: 40px;
+		height: 40px;
+		border-radius: 20px;
+		background-color: rgba(255, 255, 255, 0.14);
+		align-items: center;
+		justify-content: center;
+		overflow: hidden;
+	}
+
+	.small-avatar-image {
+		width: 40px;
+		height: 40px;
+		border-radius: 20px;
+	}
+
+	.small-avatar-text {
+		color: #ffffff;
+		font-size: 15px;
+		line-height: 40px;
+		text-align: center;
+	}
+
+	.small-placeholder-text {
+		margin-top: 8px;
+		font-size: 11px;
+		text-align: center;
+	}
+
+	.small-mute-badge {
+		position: absolute;
+		right: 6px;
+		top: 6px;
+		width: 22px;
+		height: 22px;
+		border-radius: 11px;
+		background-color: rgba(0, 0, 0, 0.5);
+		align-items: center;
+		justify-content: center;
+		z-index: 2;
 	}
 
 	.audio-stage {
@@ -1453,14 +1583,32 @@
 		border-radius: 54px;
 		align-items: center;
 		justify-content: center;
-		border-width: 1px;
-		border-color: rgba(255, 255, 255, 0.16);
+		overflow: hidden;
+		border-width: 2px;
+		border-color: rgba(255, 255, 255, 0.14);
+	}
+
+	.audio-avatar-image {
+		width: 108px;
+		height: 108px;
+		border-radius: 52px;
+	}
+
+	.audio-avatar-text {
+		color: #ffffff;
+		font-size: 38px;
+		line-height: 44px;
+		text-align: center;
 	}
 
 	.audio-name {
-		margin-top: 26px;
+		margin-top: 22px;
 		font-size: 22px;
 		font-weight: 500;
+		text-align: center;
+		max-width: 280px;
+		lines: 1;
+		text-overflow: ellipsis;
 	}
 
 	.audio-meta {
@@ -1507,17 +1655,27 @@
 	}
 
 	.calling-avatar {
-		width: 88px;
-		height: 88px;
-		border-radius: 18px;
+		width: 104px;
+		height: 104px;
+		border-radius: 52px;
 		align-items: center;
 		justify-content: center;
 		overflow: hidden;
+		border-width: 2px;
+		border-color: rgba(255, 255, 255, 0.14);
 	}
 
 	.calling-avatar-image {
-		width: 88px;
-		height: 88px;
+		width: 104px;
+		height: 104px;
+		border-radius: 50px;
+	}
+
+	.calling-avatar-text {
+		color: #ffffff;
+		font-size: 38px;
+		line-height: 44px;
+		text-align: center;
 	}
 
 	.calling-name {

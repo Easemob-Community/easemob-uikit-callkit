@@ -316,11 +316,12 @@ describe('executable nvue media queues', () => {
 function previewHarness(componentPath: string, uni: Record<string, unknown>) {
   const session = { engineReady: true, state: 'idle', onStateChange: vi.fn(), on: vi.fn(),
     stopPreview: vi.fn(async () => {}), startPreview: vi.fn(async () => {}), dispose: vi.fn(async () => {}),
-    join: vi.fn(async (_options: any) => {}), muteLocalAudio: vi.fn(async (_muted: boolean) => {}), enableLocalVideo: vi.fn(async (_enabled: boolean) => {}) }
+    join: vi.fn(async (_options: any) => {}), muteLocalAudio: vi.fn(async (_muted: boolean) => {}),
+    enableLocalVideo: vi.fn(async (_enabled: boolean) => {}), setSpeakerphoneEnabled: vi.fn(async (_enabled: boolean) => {}) }
   const mixin = loadOptions('../../../../uni_modules/em-callkit-app/mixins/call-ui.js', {
     uni, RtcCallSession: class { constructor() { return session } },
     CALL_STATE: { IDLE: 'idle', READY: 'ready', JOINED: 'joined' }, RTC_EVENT: {}, RTC_CONNECTION_STATE: {},
-    RTC_ERROR_CATEGORY: { CANCELLED: 'cancelled' }, rtcLogger: { error: vi.fn() }
+    RTC_ERROR_CATEGORY: { CANCELLED: 'cancelled' }, rtcLogger: { warn: vi.fn(), error: vi.fn() }
   })
   const component = loadOptions(componentPath, { uni, callComponent: mixin })
   const vm = instance(component, { autoJoin: false, mediaType: 'video', appId: 'app', channelName: 'channel' })
@@ -436,6 +437,14 @@ describe('shared component App preview lifecycle', () => {
     expect(vm.videoMuted).toBe(true)
     await vm.join()
     expect(session.join).toHaveBeenCalledWith(expect.objectContaining({ initialAudioMuted: true, initialVideoMuted: true }))
+    expect(session.setSpeakerphoneEnabled).not.toHaveBeenCalled()
+
+    // 音频通话默认 speakerphoneEnabled=true，并在 session.join 后显式将原生路由切换为扬声器
+    const audioHarness = previewHarness(previewComponents[0], {})
+    audioHarness.vm.mediaType = 'audio'
+    expect(audioHarness.vm.speakerphoneEnabled).toBe(true)
+    await audioHarness.vm.join()
+    expect(audioHarness.session.setSpeakerphoneEnabled).toHaveBeenCalledWith(true)
   })
 
   it.each(['audio', 'video'] as const)('does not emit an old %s result after component disposal', async (kind) => {
@@ -540,6 +549,153 @@ describe('uni-app x uvue & composable UTS contract guards', () => {
       'utf8'
     )
     expect(xEntry).toContain('../em-call-stage/em-call-stage.uvue')
+  })
+
+  it('adapts group call columns, row-end margins, centered partial rows, and 3:4 video vs 1:1 audio cards', () => {
+    const createGroupVm = (props: Record<string, unknown> = {}) => {
+      const { vm } = previewHarness(previewComponents[1], {
+        getSystemInfoSync: () => ({ windowWidth: 375, windowHeight: 812, safeAreaInsets: { top: 44, bottom: 34 } })
+      })
+      vm.windowWidth = 375
+      vm.windowHeight = 812
+      Object.assign(vm, props)
+      return vm
+    }
+
+    const flowMargins = (vm: any): string[] => {
+      const margins: string[] = []
+      if (!vm.isExpandedUid(0)) margins.push(vm.tileStyle(0, 0).marginRight)
+      vm.displayRemoteUids.forEach((uid: number, idx: number) => {
+        if (!vm.isExpandedUid(uid)) margins.push(vm.tileStyle(uid, vm.remoteFlowIndex(idx)).marginRight)
+      })
+      vm.pendingParticipants.forEach((_: unknown, idx: number) => {
+        margins.push(vm.flowCardStyle(vm.pendingFlowIndex(idx)).marginRight)
+      })
+      return margins
+    }
+
+    // 1 人：2 列单卡宽度，零右间距，水平居中
+    const one = createGroupVm()
+    expect(one.featuredWidth).toBe(351)
+    expect(one.gridColumns).toBe(2)
+    expect(one.cardWidth).toBe(171) // floor((351 - 8) / 2)，不再多扣行末 8px
+    expect(one.cardHeight).toBe(228) // 3:4 视频竖卡
+    expect(one.gridStyle).toEqual({ width: '351px', justifyContent: 'center' })
+    expect(flowMargins(one)).toEqual(['0px'])
+
+    // 3 人（1 本地 + 1 已入房 + 1 待入房）：2 列“上 2 下 1 居中”
+    const three = createGroupVm({ pendingParticipants: [{ userId: 'u_pending', state: 'invited' }] })
+    three.remoteUids = [101]
+    expect(three.participantCount).toBe(3)
+    expect(three.gridColumns).toBe(2)
+    expect(flowMargins(three)).toEqual(['8px', '0px', '0px'])
+
+    // 4 人：2×2 田字格
+    const four = createGroupVm({ pendingParticipants: [{ userId: 'u3' }, { userId: 'u4' }] })
+    four.remoteUids = [101]
+    expect(four.participantCount).toBe(4)
+    expect(four.gridColumns).toBe(2)
+    expect(flowMargins(four)).toEqual(['8px', '0px', '8px', '0px'])
+
+    // 5 人（默认 columns=3）：3 列“上 3 下 2 居中”
+    const five = createGroupVm({ pendingParticipants: [{ userId: 'u4' }, { userId: 'u5' }] })
+    five.remoteUids = [101, 102]
+    expect(five.participantCount).toBe(5)
+    expect(five.gridColumns).toBe(3)
+    expect(five.cardWidth).toBe(111) // floor((351 - 16) / 3)
+    expect(flowMargins(five)).toEqual(['8px', '8px', '0px', '8px', '0px'])
+
+    // 显式传 columns=4：5 人起支持 4 列（上 4 下 1 居中）
+    const fiveFourCols = createGroupVm({ columns: 4, pendingParticipants: [{ userId: 'u5' }] })
+    fiveFourCols.remoteUids = [101, 102, 103]
+    expect(fiveFourCols.gridColumns).toBe(4)
+    expect(flowMargins(fiveFourCols)).toEqual(['8px', '8px', '8px', '0px', '0px'])
+
+    // 视频模式点击展开主窗口 + 底部缩略网格，再点击主窗口收回并恢复相对定位
+    five.handleGridTap(101)
+    expect(five.expanded).toBe(true)
+    expect(five.tileStyle(101, 0)).toMatchObject({ position: 'absolute', left: '0px', top: '0px', marginRight: '0px' })
+    expect(flowMargins(five)).toEqual(['8px', '8px', '0px', '0px']) // 剩余 4 人按 3+1 居中
+    five.handleGridTap(101)
+    expect(five.expanded).toBe(false)
+    expect(five.tileStyle(101, five.remoteFlowIndex(0))).toMatchObject({ position: 'relative', marginRight: '8px' })
+
+    // 群语音模式：自动切换 1:1 紧凑方卡，点击远端卡片透传事件但不展开空白主窗口
+    const audioGroup = createGroupVm({ mediaType: 'audio' })
+    audioGroup.remoteUids = [201, 202]
+    expect(audioGroup.normalizedAspectRatio).toBe(1)
+    expect(audioGroup.cardWidth).toBe(171)
+    expect(audioGroup.cardHeight).toBe(171)
+    audioGroup.handleGridTap(201)
+    expect(audioGroup.expanded).toBe(false)
+    expect(audioGroup.$emit).toHaveBeenCalledWith('remote-user-click', { uid: 201 })
+  })
+
+  it('keeps 1v1 ringing cover steady across async appId, aligns preview/small window, and tracks avatars & mute indicators', () => {
+    const mockUni = {
+      getSystemInfoSync: () => ({ windowWidth: 375, windowHeight: 812, safeAreaInsets: { top: 47, bottom: 34 } })
+    }
+    const stageWithUni = loadOptions('../../components/em-call-stage/em-call-stage.nvue', { uni: mockUni })
+
+    // 1) 单聊被叫振铃：appId 异步就绪前后始终维持同一套 incoming-cover，不闪切第二套呼叫页；接听入房后收起
+    const incomingStage = instance(stageWithUni, {
+      view: { ...defaultView(), callDirection: 'incoming', ringing: true, shouldJoin: false, appId: '', uid: 1 }
+    })
+    expect(incomingStage.mediaReady).toBe(false)
+    expect(incomingStage.showRingingCover).toBe(true)
+    expect(incomingStage.coverActionsStyle).toEqual({ paddingBottom: '56px', justifyContent: 'space-around' })
+    incomingStage.view = { ...incomingStage.view, appId: 'app_resolved' }
+    expect(incomingStage.mediaReady).toBe(true)
+    expect(incomingStage.showRingingCover).toBe(true)
+    incomingStage.view = { ...incomingStage.view, ringing: false, shouldJoin: true }
+    expect(incomingStage.showRingingCover).toBe(false)
+
+    // 2) 主叫等待右上角预览小窗 top 与接通后一对一右上角小窗 smallWindowY 完全对齐（safeAreaTop + 62）
+    const outgoingStage = instance(stageWithUni, {
+      view: { ...defaultView(), callDirection: 'outgoing', ringing: true, shouldJoin: false, uid: 0, remoteName: 'Alice' }
+    })
+    expect(outgoingStage.previewRemoteStyle.top).toBe('109px') // 47 + 62
+    expect(outgoingStage.coverActionsStyle).toEqual({ paddingBottom: '56px', justifyContent: 'center' })
+
+    const { vm: oneToOne, component: oneToOneOptions } = previewHarness(previewComponents[0], {
+      getSystemInfoSync: () => ({ windowWidth: 375, windowHeight: 812, safeAreaInsets: { top: 47, bottom: 34 } })
+    })
+    oneToOne.safeAreaTop = 47
+    oneToOne.safeAreaBottom = 34
+    oneToOne.windowWidth = 375
+    oneToOne.windowHeight = 812
+    oneToOne.remoteName = 'Alice'
+    oneToOne.remoteAvatar = 'https://example.com/alice.png'
+    expect(oneToOne.smallWindowY).toBe(109) // 47 + 56 + 6
+    expect(oneToOne.smallWindowX).toBe(259) // 375 - 100 - 16
+    expect(oneToOne.audioStageStyle).toEqual({ paddingBottom: '234px' }) // 34 + 200
+
+    // 3) 真实头像与失败后首字母回退，更新头像 URL 自动清除失败标记
+    expect(oneToOne.hasRemoteAvatar).toBe(true)
+    expect(oneToOne.remoteInitial).toBe('A')
+    oneToOne.callingAvatarFailed = true
+    expect(oneToOne.hasRemoteAvatar).toBe(false)
+    oneToOneOptions.watch.remoteAvatar.call(oneToOne)
+    expect(oneToOne.hasRemoteAvatar).toBe(true)
+
+    // 4) 小窗固定右上角不可拖动（点击仍可交换主/小窗），且小窗静音角标跟随当前小窗所属成员（本地/远端）
+    oneToOne.remoteUid = 888
+    oneToOne.audioMuted = true
+    oneToOne.remoteAudioMuted = false
+    expect(oneToOne.mainUid).toBe(888)
+    expect(oneToOne.smallUid).toBe(0)
+    expect(oneToOne.smallWindowAudioMuted).toBe(true)
+    oneToOne.onSmallWindowTouchStart({ touches: [{ identifier: 1, pageX: 280, pageY: 120 }] })
+    oneToOne.onSmallWindowTouchMove({ touches: [{ identifier: 1, pageX: 40, pageY: 400 }] })
+    oneToOne.onSmallWindowTouchEnd()
+    expect(oneToOne.smallWindowPosition).toBeNull()
+    expect(oneToOne.smallWindowX).toBe(259)
+    oneToOne.switchWindows()
+    expect(oneToOne.mainUid).toBe(0)
+    expect(oneToOne.smallUid).toBe(888)
+    expect(oneToOne.smallWindowAudioMuted).toBe(false)
+    oneToOne.remoteAudioMuted = true
+    expect(oneToOne.smallWindowAudioMuted).toBe(true)
   })
 
   it('compiles every .nvue and .uvue template without Vue compiler errors (including unique v-if/else keys)', () => {

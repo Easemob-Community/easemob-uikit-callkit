@@ -104,7 +104,7 @@ export function useCallUi(props: CallUiProps, emit: CallUiEmit, hooks: CallUiHoo
   const joinedUid = ref(0)
   const audioMuted = ref(Boolean(props.initialAudioMuted))
   const videoMuted = ref(Boolean(props.initialVideoMuted))
-  const speakerphoneEnabled = ref((props.mediaType || 'video') === 'video')
+  const speakerphoneEnabled = ref(true)
   const previewSuspended = ref(false)
   const reconnecting = ref(false)
   const statusText = ref('准备通话')
@@ -327,7 +327,7 @@ export function useCallUi(props: CallUiProps, emit: CallUiEmit, hooks: CallUiHoo
     statusText.value = '正在加入频道'
     emit('joining')
     try {
-      return await session.join({
+      const result = await session.join({
         appId,
         channelName,
         token: props.token,
@@ -347,6 +347,21 @@ export function useCallUi(props: CallUiProps, emit: CallUiEmit, hooks: CallUiHoo
           video: isVideo.value
         }
       } as any)
+      // RtcCallSession 入房默认按 publishVideo 设音频路由（语音为听筒）；
+      // CallKit 音视频统一默认开启扬声器，目标态与 publishVideo 不同时在入房后覆盖路由。
+      if (!disposed.value && typeof session.setSpeakerphoneEnabled === 'function' &&
+        Boolean(speakerphoneEnabled.value) !== Boolean(isVideo.value)) {
+        try {
+          await session.setSpeakerphoneEnabled(Boolean(speakerphoneEnabled.value))
+        } catch (routeError: any) {
+          if (routeError && routeError.category === RTC_ERROR_CATEGORY.CANCELLED) throw routeError
+          rtcLogger.warn('DEFAULT AUDIO ROUTE OVERRIDE ERROR', {
+            enabled: Boolean(speakerphoneEnabled.value),
+            error: routeError
+          })
+        }
+      }
+      return result
     } catch (error: any) {
       if (error && error.category === RTC_ERROR_CATEGORY.CANCELLED) {
         if (!disposed.value) updateCallState(CALL_UI_STATE.IDLE, session.state)

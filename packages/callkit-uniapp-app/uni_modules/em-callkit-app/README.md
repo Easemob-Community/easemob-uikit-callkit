@@ -225,7 +225,7 @@ send(type) {
 |---|---|
 | `view` | 通话快照（`CallViewProps`），必须 |
 | `theme` | 透传 `AgoraCallTheme` |
-| `groupColumns` | 群聊网格列数，默认 3 |
+| `groupColumns` | 群聊网格最大列数（1~4，默认 3；1~4 人平铺自适应最多 2 列，5 人起按本列数排列） |
 | `acceptText` / `rejectText` | 操作条文案 |
 
 事件：`accept`、`refuse`、`hangup`、`audio-changed`、`video-changed`、`error`、`closed`。
