@@ -4,7 +4,7 @@ CallKit 在 Web 端与移动端分别提供针对性的外观、窗口交互与�
 
 ## Web 端窗口与视觉定制
 
-### 1. 窗口拖拽、铃声与超时配置
+### 1. 背景图、铃声与超时配置
 
 通过 `EasemobChatCallKitProvider` 的 `initConfig` 统一控制悬浮窗口行为与合成铃音：
 
@@ -13,7 +13,6 @@ CallKit 在 Web 端与移动端分别提供针对性的外观、窗口交互与�
   <EasemobChatCallKitProvider
     :chat-client="chatClient"
     :init-config="{
-      draggable: true,
       enableRingtone: true,
       inviteTimeout: 30000,
     }"
@@ -25,7 +24,7 @@ CallKit 在 Web 端与移动端分别提供针对性的外观、窗口交互与�
 </template>
 ```
 
-- **`draggable`**：默认 `true`，允许用户在视口内拖拽大窗与最小化悬浮小窗。
+- **`inviteTimeout`**：邀请超时时间，单位为毫秒。更多选项见[配置 API](../api/configuration)。
 - **`backgroundImage`**：为 `<EasemobChatSingleCall>` 指定语音通话或视频接通前的自定义背景图 URL。
 - **`enableRingtone`**：控制是否使用内置 WebAudio 合成来电/去电提示音（浏览器标签页切到后台隐藏时会自动停铃，避免干扰）。
 

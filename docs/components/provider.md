@@ -4,7 +4,7 @@
 
 - **接收来电和准备音视频**。Provider 会监听 IM 消息，并建立 CallKit 所需的媒体服务。
 - **登出和切换账号**。将 `chat-client` 设为空值时，会停止监听、清理当前通话并离开声网频道。传入新账号的连接后会重新准备服务。
-- **调整所有通话窗口**。通过 `initConfig` 设置无人接听的等待时间、铃声、窗口拖拽和日志级别。
+- **调整所有通话窗口**。通过 `initConfig` 设置无人接听的等待时间、铃声和日志级别。
 - **显示成员和群资料**。通过 `get-user-info` 和 `get-group-info` 提供昵称、头像和群资料。
 - **复用应用已有的声网实例**。通过 `agora-client` 传入实例，共用频道生命周期。
 
@@ -14,7 +14,7 @@
 | --- | --- |
 | IM 连接绑定 | `chatClient`（必传，`shallowRef` 包装的已登录 `SDK5ChatClient`）、`isMiniCore` |
 | 声网媒体接入 | `agoraAppId`（可选，默认由 `getRTCTokenInfo` 动态返回）、`agoraClient`（外部实例注入） |
-| 窗口与振铃行为 | `initConfig.draggable`、`initConfig.enableRingtone`、`initConfig.inviteTimeout`、`initConfig.resizable` |
+| 振铃与超时 | `initConfig.enableRingtone`、`initConfig.inviteTimeout` |
 | 资料数据源 | `getUserInfo`（批量用户昵称/头像）、`getGroupInfo`（批量群名/群头像） |
 | 调试与日志 | `initConfig.debug`、`initConfig.logLevel`（`LogLevel.ERROR` ~ `LogLevel.VERBOSE`） |
 
@@ -46,6 +46,8 @@ import { chatClient } from './im/client'
 :::
 
 ## 常见配置
+
+完整字段及默认值见[配置 API](../api/configuration)。
 
 ### 从自己的接口读取用户和群资料 {#资料数据源接管-getuserinfo-getgroupinfo}
 
@@ -100,7 +102,6 @@ import { EasemobChatCallKitProvider, LogLevel } from '@easemob-community/callkit
       logLevel: LogLevel.INFO,
       inviteTimeout: 30000,
       enableRingtone: true,
-      draggable: true,
     }"
   >
     <EasemobChatSingleCall />

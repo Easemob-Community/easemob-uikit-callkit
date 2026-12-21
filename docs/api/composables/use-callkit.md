@@ -39,12 +39,10 @@ const kit = useCallKit()
 // 登录后注入本人资料，使外呼/接听信令直接携带昵称头像
 kit.setUserInfo('alice', { nickname: 'Alice', avatarURL: 'https://example.com/a.png' })
 
-// 发起 1v1 视频通话
-await kit.call({ targetUser: 'bob', type: 'video' })
-
-// 切换静音并挂断
-kit.toggleAudio()
-await kit.hangup()
+// 分别绑定拨号按钮和接通后的控制按钮
+const dial = () => kit.call({ targetUser: 'bob', type: 'video' })
+const toggleMute = () => kit.toggleAudio()
+const hangup = () => kit.hangup()
 ```
 
 ## 使用边界

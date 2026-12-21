@@ -4,6 +4,8 @@
 
 ## 使用方式
 
+以下示例沿用[快速开始](../guide/quickstart#初始化与登录-im)中的登录模块。
+
 组件以 `EasemobChatSingleCall` 为名从 `@easemob-community/callkit-vue3-v5` 导出，直接放置在 `EasemobChatCallKitProvider` 内部即可：
 
 ```vue
@@ -13,11 +15,11 @@ import {
   EasemobChatSingleCall,
   InvitationNotification,
 } from '@easemob-community/callkit-vue3-v5'
+import { chatClient } from './im/client'
 </script>
 
 <template>
-  <EasemobChatCallKitProvider :chat-client="chatClient">
-    <MainWorkspace />
+  <EasemobChatCallKitProvider v-if="chatClient" :chat-client="chatClient">
     <EasemobChatSingleCall background-image="/images/call-backdrop.png" />
     <InvitationNotification />
   </EasemobChatCallKitProvider>

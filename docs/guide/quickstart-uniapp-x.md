@@ -70,7 +70,7 @@ pnpm add "easemob-websdk@^5" "@easemob-community/callkit-core-v5@^0.1.0"
 }
 ```
 
-2. 创建 `pages/call/call.uvue`，显式导入 `EmCallStage` 并接入 `em-callkit:view` / `em-callkit:action` JSON 事件桥。**建议直接拷贝插件包内置的标准模板** `uni_modules/em-callkit-app-x/skills/em-callkit-app-x-integration/templates/call.uvue`（完整代码见 [连接复用与事件桥](./advanced#uvue-通话页完整模板)）。
+2. 创建 `pages/call/call.uvue`，显式导入 `EmCallStage` 并接入 `em-callkit:view` / `em-callkit:action` JSON 事件桥。**建议直接拷贝插件包内置的标准模板** `uni_modules/em-callkit-app-x/skills/em-callkit-app-x-integration/templates/call.uvue`（完整代码见 [连接复用与事件桥](./advanced#uvue-通话页完整模板-uni-app-x)）。
 
 ## 初始化与发起通话
 
@@ -84,31 +84,32 @@ pnpm add "easemob-websdk@^5" "@easemob-community/callkit-core-v5@^0.1.0"
 import { CALL_TYPE } from '@easemob-community/callkit-core-v5'
 import { createCallKitHost } from '@/uni_modules/em-callkit-app-x'
 
-const host = await createCallKitHost({
-  appKey: 'your_org#your_app',
-  userId: 'user001',
-  token: 'YOUR_EASEMOB_USER_TOKEN',
-  nickname: '当前用户',
-  callPageUrl: '/pages/call/call',
-  onEvent: event => console.log('[CallKit]', event.type),
-})
+// common/callkit.ts
+let host: Awaited<ReturnType<typeof createCallKitHost>> | undefined
 
-// 发起 1v1 视频外呼（语音传 CALL_TYPE.AUDIO_1V1）
-await host.inviteCall({
-  calleeUserId: 'user002',
-  callType: CALL_TYPE.VIDEO_1V1,
-})
+// 主叫和被叫分别在登录时调用一次
+export async function connect(appKey: string, userId: string, token: string) {
+  host = await createCallKitHost({
+    appKey, userId, token,
+    callPageUrl: '/pages/call/call',
+    onEvent: event => console.log('[CallKit]', event.type),
+  })
+}
 
-// 发起群视频外呼
-await host.inviteGroupCall({
-  groupId: 'group_001',
-  participantIds: ['user002', 'user003'],
-  callType: CALL_TYPE.VIDEO_MULTI,
-})
+// 绑定到聊天页的视频通话按钮
+export async function dial(calleeUserId: string) {
+  if (!host) throw new Error('请先登录')
+  await host.inviteCall({ calleeUserId, callType: CALL_TYPE.VIDEO_1V1 })
+}
 
-// 退出登录或切换账号前销毁实例
-await host.dispose()
+// 仅在退出或切换账号时调用
+export async function disconnect() {
+  await host?.dispose()
+  host = undefined
+}
 ```
+
+在业务登录流程中等待 `connect(appKey, userId, token)` 完成，再允许拨号。两端保持前台，主叫点击按钮调用 `dial('user002')`（替换为被叫 ID），被叫应自动进入通话页。挂断后保留 Host，以便接收下一通来电。详见[双端联调](./integration#双端联调)与[群呼选人](./calling#app-端群聊成员选择与资料预热)。
 
 ### 方式二：复用已有 ChatClient（与 uniApp UIKit 共存）
 

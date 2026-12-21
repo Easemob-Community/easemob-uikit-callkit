@@ -2,6 +2,7 @@ const fileList = [
   'index.md',
 
   // 指南
+  'guide/integration.md',
   'guide/quickstart.md',
   'guide/quickstart-uniapp-x.md',
   'guide/quickstart-uniapp.md',
@@ -14,6 +15,7 @@ const fileList = [
   'guide/changelog.md',
 
   // 组件
+  'components/demo/call-flow.vue',
   'components/provider.md',
   'components/stores.md',
   'components/single-call.md',
@@ -75,6 +77,7 @@ export default {
           {
             text: '开始',
             items: [
+              { text: '选择接入方式与联调', link: '/callkit/guide/integration' },
               { text: '快速开始（Vue 3 Web）', link: '/callkit/guide/quickstart' },
               { text: 'uni-app x 接入', link: '/callkit/guide/quickstart-uniapp-x' },
               { text: '传统 uni-app 接入', link: '/callkit/guide/quickstart-uniapp' },

@@ -21,17 +21,10 @@ import { useCallKit } from '@easemob-community/callkit-vue3-v5'
 
 const kit = useCallKit()
 
-// 发起 1v1 视频通话（语音传 type: 'audio'）
-await kit.call({
-  targetUser: 'bob',
-  type: 'video',
-})
-
-// 主叫在接通前取消呼叫
-await kit.cancel()
-
-// 通话接通后挂断
-await kit.hangup()
+// 分别绑定到对应按钮，按通话阶段调用
+const dial = () => kit.call({ targetUser: 'bob', type: 'video' })
+const cancel = () => kit.cancel() // 等待对方接听时
+const hangup = () => kit.hangup() // 接通后
 ```
 
 被叫端默认由 `<InvitationNotification />` 自动弹出接听/拒绝通知卡；如需在自定义业务 UI 中接管来电操作，可调用 `kit.accept()`、`kit.reject()` 或 `kit.rejectBusy()`。
@@ -41,17 +34,13 @@ await kit.hangup()
 ```ts
 import { CALL_TYPE } from '@easemob-community/callkit-core-v5'
 
-// 一对一视频外呼
-await host.inviteCall({
-  calleeUserId: 'bob',
-  callType: CALL_TYPE.VIDEO_1V1,
-})
-
-// 一对一语音外呼
-await host.inviteCall({
-  calleeUserId: 'bob',
-  callType: CALL_TYPE.AUDIO_1V1,
-})
+// 使用登录时创建的 host，按用户选择发起一次呼叫
+function dial(calleeUserId: string, video: boolean) {
+  return host.inviteCall({
+    calleeUserId,
+    callType: video ? CALL_TYPE.VIDEO_1V1 : CALL_TYPE.AUDIO_1V1,
+  })
+}
 ```
 
 外呼或收到来电时，Host 会自动导航至 `/pages/call/call`，由 `<em-call-stage>` 接管预览、振铃、接听与挂断。
@@ -89,22 +78,24 @@ await kit.inviteMoreParticipants(['dave'])
 
 ### App 端选群成员并提前提供资料 {#app-端群聊成员选择与资料预热}
 
-推荐先拉取群成员并经业务选人弹窗勾选后，显式传入 `participantIds`（省略 `participantIds` 时会默认邀请全群除自己外的所有成员）：
+::: warning 取消选择时不要发起群呼
+`createCallKitHost` 返回的 Host 在省略 `participantIds` 或传入空数组时，会查询并邀请全群其他成员。请在调用前检查选人结果。
+:::
+
+用 `await host.fetchGroupMemberIds(groupId)` 获取候选成员，在用户确认选择后调用下列函数。Host 会在发出邀请前预加载成员资料。
 
 ```ts
 import { CALL_TYPE } from '@easemob-community/callkit-core-v5'
 
-// 1. 拉取群内除本人外的成员 ID
-const allMemberIds = await host.fetchGroupMemberIds('group_001')
-const selectedIds = allMemberIds.slice(0, 3) // 实际替换为选人组件结果
-
-// 2. 预热昵称与头像缓存后发起群呼
-await host.primeUserProfiles(selectedIds)
-await host.inviteGroupCall({
-  groupId: 'group_001',
-  participantIds: selectedIds,
-  callType: CALL_TYPE.VIDEO_MULTI, // 群语音用 CALL_TYPE.AUDIO_MULTI
-})
+async function inviteSelected(groupId: string, selectedIds: string[]) {
+  const participantIds = [...new Set(selectedIds)].filter(id => id && id !== host.userId)
+  if (!participantIds.length) return 0
+  return host.inviteGroupCall({
+    groupId,
+    participantIds,
+    callType: CALL_TYPE.VIDEO_MULTI, // 群语音用 CALL_TYPE.AUDIO_MULTI
+  })
+}
 ```
 
 ::: info 群呼实时投递边界

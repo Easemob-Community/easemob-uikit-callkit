@@ -29,7 +29,7 @@ import { createCallKitHost } from '@/uni_modules/em-callkit-app'
 | `onNavigate` | `(url: string) => void` | 否 | 自定义路由跳转函数；不传时默认使用 `uni.navigateTo` |
 | `onImConnectionChange` | `(event) => void` | 否 | IM 连接断开、恢复及断开原因回调 |
 | `onEvent` | `(event) => void` | 否 | 通话事件回调，可用于日志与聊天话单生成 |
-| `logger` | `(entry) => void` | 否 | Host 诊断日志回调 |
+| `logger` | `(message: string, data?: unknown) => void` | 否 | Host 诊断日志回调 |
 
 ## 返回实例成员（`CallKitHost`）
 
@@ -42,6 +42,10 @@ import { createCallKitHost } from '@/uni_modules/em-callkit-app'
 | `markCallPageClosed()` | 通话页异常退出后手动复位导航锁 |
 | `dispose()` | 移除监听、销毁 CallKit 会话并登出 IM |
 | `core` / `callUi` / `imAdapter` | 底层核心状态机、UI 桥接器与 IM 适配器引用 |
+
+## 群呼选人
+
+`inviteGroupCall` 返回 `Promise<number>`，结果为邀请人数，不代表接听人数。传入非空的成员 ID 数组时，Host 会去重并预加载资料。**省略数组或传入 `[]` 都会邀请全群其他成员**。取消选人时直接返回，参见[指定成员群呼](../../guide/calling#app-端群聊成员选择与资料预热)。
 
 ## 使用边界
 
