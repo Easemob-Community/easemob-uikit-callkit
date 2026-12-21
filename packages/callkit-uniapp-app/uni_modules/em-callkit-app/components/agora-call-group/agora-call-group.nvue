@@ -33,8 +33,8 @@
 				<text class="group-control-text" :style="textStyle">{{ lastError ? '重试' : '加入通话' }}</text></view>
 		</view>
 
-		<scroll-view class="grid-scroll" scroll-y>
-			<view class="stage">
+		<scroll-view ref="gridScroll" class="grid-scroll" scroll-y>
+			<view class="stage" :style="stageStyle">
 				<!-- 所有成员复用同一批原生视图：展开/收回只改布局，不重建视图、不重绑 UID，避免安卓黑屏 -->
 				<view class="remote-grid" :style="gridStyle">
 					<!-- 展开主窗口占位，让底部网格从主窗口下方开始 -->
@@ -52,11 +52,12 @@
 								<view class="card-avatar" :style="tileAvatarStyle(0)">
 									<text class="card-avatar-text" :style="tileAvatarTextStyle(0)">我</text>
 								</view>
-								<text v-if="isVideo && videoMuted" class="placeholder-label" :style="mutedTextStyle">摄像头已关闭</text>
+								<text v-if="isVideo && videoMuted && (!gridLayout || gridLayout.metrics.cameraHint)" class="placeholder-label"
+									:style="[mutedTextStyle, gridLayout ? gridLayout.metrics.hintStyle : {}]">{{ gridLayout ? gridLayout.metrics.cameraHint : '摄像头已关闭' }}</text>
 							</slot>
 						</view>
-						<view v-if="audioMuted" class="card-mute">
-							<agora-call-icon name="microphone-off" :size="14" />
+						<view v-if="audioMuted" class="card-mute" :style="gridLayout ? gridLayout.metrics.muteStyle : {}">
+							<agora-call-icon name="microphone-off" :size="gridLayout && gridLayout.metrics.compact ? 10 : 14" />
 						</view>
 						<text class="card-label" :style="tileLabelStyle(0)">我</text>
 						<slot name="local-overlay" :uid="localUid" :audio-muted="audioMuted" :video-muted="videoMuted" />
@@ -79,11 +80,12 @@
 										@error="markRemoteAvatarFailed(remoteUid)" />
 									<text v-else class="card-avatar-text" :style="tileAvatarTextStyle(remoteUid)">{{ remoteInitial(remoteUid) }}</text>
 								</view>
-								<text v-if="isVideo" class="placeholder-label" :style="mutedTextStyle">摄像头已关闭</text>
+								<text v-if="isVideo && (!gridLayout || gridLayout.metrics.cameraHint)" class="placeholder-label"
+									:style="[mutedTextStyle, gridLayout ? gridLayout.metrics.hintStyle : {}]">{{ gridLayout ? gridLayout.metrics.cameraHint : '摄像头已关闭' }}</text>
 							</slot>
 						</view>
-						<view v-if="isRemoteAudioMuted(remoteUid)" class="card-mute">
-							<agora-call-icon name="microphone-off" :size="14" />
+						<view v-if="isRemoteAudioMuted(remoteUid)" class="card-mute" :style="gridLayout ? gridLayout.metrics.muteStyle : {}">
+							<agora-call-icon name="microphone-off" :size="gridLayout && gridLayout.metrics.compact ? 10 : 14" />
 						</view>
 						<!-- [callkit-patch] 网格标签用昵称，缺失时回退裸 UID -->
 						<text class="card-label" :style="tileLabelStyle(remoteUid)">{{ remoteDisplayName(remoteUid) }}</text>
@@ -102,7 +104,7 @@
 									@error="markPendingAvatarFailed(participant.userId)" />
 								<text v-else class="pending-avatar-text" :style="flowAvatarTextStyle">{{ pendingInitial(participant) }}</text>
 							</view>
-							<text class="placeholder-label" :style="mutedTextStyle">{{ pendingHint(participant) }}</text>
+							<text v-if="!gridLayout || cardHeight >= 36" class="placeholder-label" :style="[mutedTextStyle, gridLayout ? gridLayout.metrics.hintStyle : {}]">{{ pendingHint(participant) }}</text>
 						</view>
 						<text class="card-label" :style="flowLabelStyle">{{ participant.nickname || participant.userId }}</text>
 					</view>
@@ -111,7 +113,7 @@
 		</scroll-view>
 
 		<!-- 控制栏：与一对一视频保持同一套图标 + 名称 + 状态网格 -->
-		<view class="group-controls" :style="controlsStyle">
+		<view ref="groupControls" class="group-controls" :style="controlsStyle">
 			<slot v-if="showControls" name="controls" :audio-muted="audioMuted" :video-muted="videoMuted"
 				:speaker-enabled="speakerphoneEnabled" :joined="joined">
 				<!-- 视频：第一行 麦克风 / 摄像头 / 扬声器；语音只在操作行展示麦克风与扬声器 -->
@@ -183,6 +185,7 @@
 </template>
 
 <script>
+	import { groupGridLayout, createGroupMeasurements, stageStyle, STAGE_PADDING, CARD_GAP } from '../../src/ui/groupGridLayout'
 	import callComponent from '../../mixins/call-ui.js'
 	import AgoraCallIcon from '../agora-call-icon/agora-call-icon.nvue'
 	import {
@@ -193,10 +196,6 @@
 	// 原生 ref 可能晚于 $nextTick 就绪；按帧有限次重试，避免恢复摄像头后停在黑屏。
 	const VIDEO_BIND_RETRY_DELAY_MS = 80
 	const VIDEO_BIND_MAX_ATTEMPTS = 6
-
-	// 舞台与卡片间距，需与样式中的 padding / margin 保持一致。
-	const STAGE_PADDING = 12
-	const CARD_GAP = 8
 
 	/**
 	 * 一对多默认皮肤：
@@ -235,6 +234,9 @@
 			}
 		},
 		watch: {
+			gridMeasureKey() {
+				this.scheduleGridMeasure()
+			},
 			maxRemoteUsers() {
 				if (this.expandedUid !== null && this.displayRemoteUids.indexOf(this.expandedUid) === -1) {
 					this.expandedUid = null
@@ -243,13 +245,22 @@
 			}
 		},
 		created() {
+			this.gridMeasure = createGroupMeasurements(
+				fn => this.$nextTick(fn),
+				(target, done) => this.measureElement(target === 'grid' ? 'gridScroll' : 'groupControls', done),
+				(width, height) => {
+					if (width !== this.gridViewport.width || height !== this.gridViewport.height) {
+						this.gridViewport = { width, height }
+					}
+				},
+				height => { this.controlsHeight = height }
+			)
 			// ref 名 → { view, uid, ready }；原生实例不能放进 data，也不能被响应式代理。
 			this.videoBindings = {}
 			this.videoBindRetryTimer = null
 		},
 		mounted() {
-			// 控制栏真实高度参与主窗口最大高度计算；测量失败时用估算值兜底。
-			this.$nextTick(() => this.measureControlsHeight())
+			this.scheduleGridMeasure()
 		},
 		data() {
 			return {
@@ -262,6 +273,8 @@
 				videoSizes: {},
 				// 控制栏实测高度，用于限制主窗口最大高度。
 				controlsHeight: 0,
+				stageStyle,
+				gridViewport: { width: 0, height: 0 },
 				// [callkit-patch] 加载失败的头像回退到首字母，避免留下空蓝圈
 				remoteAvatarFailed: {},
 				pendingAvatarFailed: {}
@@ -296,7 +309,7 @@
 			},
 			normalizedAspectRatio() {
 				const custom = Number(this.cardAspectRatio)
-				if (custom > 0) return custom
+				if (Number.isFinite(custom) && custom > 0) return custom
 				return this.isVideo ? 3 / 4 : 1
 			},
 			participantCount() {
@@ -325,7 +338,19 @@
 			featuredWidth() {
 				return Math.max(120, this.windowWidth - STAGE_PADDING * 2)
 			},
+			gridMeasureKey() {
+				return [this.isVideo, this.expanded, this.windowWidth, this.windowHeight,
+					this.safeAreaTop, this.safeAreaBottom, this.showHeader, this.showControls,
+					this.joined, this.showStatus, this.statusText, this.hiddenRemoteCount,
+					this.canJoin, this.autoJoin, this.lastError].join('|')
+			},
+			gridLayout() {
+				if (!this.isVideo || this.expanded) return null
+				return groupGridLayout(this.gridViewport.width, this.gridViewport.height,
+					this.participantCount, this.gridColumns, this.normalizedAspectRatio, CARD_GAP)
+			},
 			gridStyle() {
+				if (this.gridLayout) return this.gridLayout.gridStyle
 				return {
 					width: this.featuredWidth + 'px',
 					justifyContent: 'center'
@@ -338,12 +363,14 @@
 				return this.safeAreaBottom + 18 + actionRow + videoRow
 			},
 			cardWidth() {
+				if (this.gridLayout) return this.gridLayout.cardWidth
 				const columns = this.gridColumns
 				const totalGap = Math.max(0, columns - 1) * CARD_GAP
 				const available = this.featuredWidth - totalGap
 				return Math.max(64, Math.floor(available / columns))
 			},
 			cardHeight() {
+				if (this.gridLayout) return this.gridLayout.cardHeight
 				return Math.max(88, Math.floor(this.cardWidth / this.normalizedAspectRatio))
 			},
 			/** 主窗口先按卡片比例等比放大，再限制在头部、控制栏和底部一行网格之外的空间内。 */
@@ -405,10 +432,11 @@
 			flowPlaceholderBoxStyle() {
 				return {
 					...this.videoStyle,
-					paddingBottom: (this.cardWidth < 136 ? 20 : 14) + 'px'
+					paddingBottom: (this.gridLayout && this.gridLayout.metrics.compact ? 16 : this.cardWidth < 136 ? 20 : 14) + 'px'
 				}
 			},
 			flowAvatarMetrics() {
+				if (this.gridLayout) return this.gridLayout.metrics.avatar
 				if (this.cardWidth < 100) return { size: 36, fontSize: 14 }
 				if (this.cardWidth < 136) return { size: 44, fontSize: 16 }
 				return { size: 54, fontSize: 18 }
@@ -445,6 +473,9 @@
 				}
 			},
 			flowLabelStyle() {
+				if (this.gridLayout && this.gridLayout.metrics.compact) {
+					return { ...this.cardLabelStyle, ...this.gridLayout.metrics.labelStyle }
+				}
 				const width = this.cardWidth
 				if (width < 100) {
 					return {
@@ -715,6 +746,15 @@
 				return flowIndex >= this.remainingCount - 1
 			},
 			flowCardStyle(flowIndex) {
+				if (this.gridLayout) {
+					return {
+						...this.cardStyle,
+						...this.gridLayout.positions[flowIndex],
+						position: 'absolute',
+						marginRight: '0px',
+						marginBottom: '0px'
+					}
+				}
 				return {
 					...this.cardStyle,
 					position: 'relative',
@@ -824,17 +864,19 @@
 				if (!this.expanded) return
 				this.expandedUid = null
 			},
-			/** 测量控制栏高度，避免展开的主窗口把底部网格顶出可视区域。 */
-			measureControlsHeight() {
-				if (typeof uni === 'undefined' || typeof uni.createSelectorQuery !== 'function') return
-				uni.createSelectorQuery().in(this).select('.group-controls').boundingClientRect((rect) => {
-					const height = rect && Number(rect.height)
-					if (height > 0) this.controlsHeight = Math.round(height)
-				}).exec()
+			measureElement(name, done) {
+				const target = this.$refs[name]
+				if (!target || typeof weex === 'undefined') return done(0, 0)
+				weex.requireModule('dom').getComponentRect(target, result => {
+					const size = result && result.size
+					done(size && size.width, size && size.height)
+				})
+			},
+			scheduleGridMeasure() {
+				this.gridMeasure.update(this.isVideo && !this.disposed, this.expanded)
 			},
 			onCallJoined() {
 				this.bindVideoWindows()
-				this.$nextTick(() => this.measureControlsHeight())
 			},
 			onCallLeft() {
 				this.unbindAllVideos()
@@ -949,6 +991,7 @@
 				})
 			},
 			beforeCallDispose() {
+				this.gridMeasure.stop()
 				this.unbindAllVideos()
 			},
 			toggleAudio() {
@@ -1035,10 +1078,6 @@
 
 	.grid-scroll {
 		flex: 1;
-	}
-
-	.stage {
-		padding: 4px 12px 12px;
 	}
 
 	.remote-grid {
@@ -1160,6 +1199,7 @@
 	}
 
 	.group-controls {
+		background-color: transparent;
 		padding-left: 16px;
 		padding-right: 16px;
 	}

@@ -1,3 +1,4 @@
+import { createGroupMeasurements, groupGridLayout, stageStyle, CARD_GAP, STAGE_PADDING } from './groupGridLayout'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { CallKitCore, CallKitEvent } from '@easemob-community/callkit-core-v5'
 import { createCallUiBridge } from './callUiBridge'
@@ -313,7 +314,7 @@ describe('executable nvue media queues', () => {
   })
 })
 
-function previewHarness(componentPath: string, uni: Record<string, unknown>) {
+function previewHarness(componentPath: string, uni: Record<string, unknown>, weex?: unknown) {
   const session = { engineReady: true, state: 'idle', onStateChange: vi.fn(), on: vi.fn(),
     stopPreview: vi.fn(async () => {}), startPreview: vi.fn(async () => {}), dispose: vi.fn(async () => {}),
     join: vi.fn(async (_options: any) => {}), muteLocalAudio: vi.fn(async (_muted: boolean) => {}),
@@ -323,7 +324,9 @@ function previewHarness(componentPath: string, uni: Record<string, unknown>) {
     CALL_STATE: { IDLE: 'idle', READY: 'ready', JOINED: 'joined' }, RTC_EVENT: {}, RTC_CONNECTION_STATE: {},
     RTC_ERROR_CATEGORY: { CANCELLED: 'cancelled' }, rtcLogger: { warn: vi.fn(), error: vi.fn() }
   })
-  const component = loadOptions(componentPath, { uni, callComponent: mixin })
+  const component = loadOptions(componentPath, {
+    uni, weex, callComponent: mixin, createGroupMeasurements, groupGridLayout, stageStyle, CARD_GAP, STAGE_PADDING
+  })
   const vm = instance(component, { autoJoin: false, mediaType: 'video', appId: 'app', channelName: 'channel' })
   vm.onPreviewResumed = vi.fn()
   vm.beforeCallDispose = vi.fn()
@@ -549,6 +552,70 @@ describe('uni-app x uvue & composable UTS contract guards', () => {
       'utf8'
     )
     expect(xEntry).toContain('../em-call-stage/em-call-stage.uvue')
+  })
+
+  it('measures the nvue viewport and expanded controls with native refs and releases the fallback timer', async () => {
+    vi.useFakeTimers()
+    const grid = { width: 402, height: 456 }
+    const controls = { width: 402, height: 212 }
+    const getComponentRect = vi.fn((size, done) => done({ size }))
+    const { vm, component } = previewHarness(previewComponents[1], {}, {
+      requireModule: (name: string) => name === 'dom' ? { getComponentRect } : null
+    })
+    try {
+      vm.$refs = { gridScroll: grid, groupControls: controls }
+      vm.remoteUids = [11, 22]
+      component.mounted.call(vm)
+      await flush()
+      expect(vm.cardWidth).toBe(162)
+      grid.height = 376
+      await vi.advanceTimersByTimeAsync(2000)
+      expect(vm.cardWidth).toBe(132)
+      vm.expandedUid = 11
+      component.watch.gridMeasureKey.call(vm)
+      await flush()
+      expect(vm.controlsHeight).toBe(212)
+      vm.expandedUid = null
+      component.watch.gridMeasureKey.call(vm)
+      await flush()
+      expect(vm.cardWidth).toBe(132)
+      component.methods.beforeCallDispose.call(vm)
+      const calls = getComponentRect.mock.calls.length
+      await vi.advanceTimersByTimeAsync(4000)
+      expect(getComponentRect).toHaveBeenCalledTimes(calls)
+    } finally {
+      vm.gridMeasure.stop()
+      vi.useRealTimers()
+    }
+  })
+
+  it('shares measured bounds across video, tap layers and pending cards until expanded', () => {
+    const { vm } = previewHarness(previewComponents[1], {})
+    vm.remoteUids = [11]
+    vm.pendingParticipants = [{ userId: 'waiting' }]
+    vm.gridViewport = { width: 402, height: 456 }
+    const size = { width: '162px', height: '216px' }
+    expect(vm.tileVideoStyle(0)).toEqual(size)
+    expect(vm.tilePlaceholderBoxStyle(11)).toMatchObject(size)
+    const last = { ...size, position: 'absolute', top: '224px', left: '108px', marginBottom: '0px' }
+    expect(vm.flowCardStyle(vm.pendingFlowIndex(0))).toMatchObject(last)
+    vm.pendingParticipants = []
+    vm.remoteUids.push(22)
+    for (const rotation of [0, 90, 270]) {
+      vm.onVideoSizeChanged({ uid: 22, width: 1280, height: 720, rotation })
+      vm.remoteVideoOffUids = rotation === 90 ? [22] : []
+      expect(vm.tileStyle(22, vm.remoteFlowIndex(1))).toMatchObject(last)
+    }
+    vm.expandedUid = 22
+    expect(vm.gridLayout).toBeNull()
+    expect(vm.tileStyle(0).position).toBe('relative')
+    vm.expandedUid = null
+    expect(vm.tileStyle(22, vm.remoteFlowIndex(1))).toMatchObject(last)
+    vm.remoteUids.pop()
+    expect(vm.cardWidth).toBe(185)
+    vm.mediaType = 'audio'
+    expect(vm.gridLayout).toBeNull()
+    expect(vm.cardWidth).toBe(vm.cardHeight)
   })
 
   it('adapts group call columns, row-end margins, centered partial rows, and 3:4 video vs 1:1 audio cards', () => {

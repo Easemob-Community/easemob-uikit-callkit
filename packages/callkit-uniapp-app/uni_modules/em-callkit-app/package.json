@@ -2,7 +2,7 @@
   "id": "em-callkit-app",
   "name": "em-callkit-app",
   "displayName": "环信 CallKit SDK5（uni-app）",
-  "version": "1.0.4",
+  "version": "1.0.5",
   "description": "环信 CallKit SDK5 音视频通话插件，适用传统 uni-app nvue App",
   "main": "index.ts",
   "types": "index.ts",
@@ -38,7 +38,7 @@
           "vue": {
             "vue2": "x",
             "vue3": {
-              "extVersion": "1.0.4",
+              "extVersion": "1.0.5",
               "minVersion": ""
             }
           },
@@ -49,16 +49,16 @@
           "app": {
             "vue": "x",
             "nvue": {
-              "extVersion": "1.0.4",
+              "extVersion": "1.0.5",
               "minVersion": ""
             },
             "android": {
               "minVersion": "21",
-              "extVersion": "1.0.4"
+              "extVersion": "1.0.5"
             },
             "ios": {
               "minVersion": "16",
-              "extVersion": "1.0.4"
+              "extVersion": "1.0.5"
             },
             "harmony": "x"
           },

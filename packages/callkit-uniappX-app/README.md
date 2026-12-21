@@ -8,7 +8,7 @@
 
 | 项目 | 当前配置 |
 |---|---|
-| CallKit 插件 | `em-callkit-app-x` 1.0.4 |
+| CallKit 插件 | `em-callkit-app-x` 1.0.5 |
 | RTC 插件 | `em-agora-rtc-uts-x` 1.1.1 |
 | IM SDK | `easemob-websdk` 5.x |
 | Core | `@easemob-community/callkit-core-v5` 0.1.x |
