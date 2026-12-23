@@ -132,10 +132,37 @@ export async function createCallKitHost(options: CreateCallKitHostOptions): Prom
       },
       resolveProfile: (userId) => userCache[userId],
       onEvent: (event) => {
-        // 来电自带的资料先落到缓存，后续桥接层同步查时才能拿到昵称
-        const payload = event.payload as { callerUserId?: string; callerInfo?: { nickname?: string; avatarURL?: string } }
-        if (event.type === 'incomingCall' && payload.callerInfo && payload.callerUserId) {
-          userCache[payload.callerUserId] = payload.callerInfo
+        // 来电与接听回传自带的资料先落到缓存，缺失时异步从 UserInfoManager 预热并刷新 UI
+        const payload = event.payload as {
+          callerUserId?: string
+          calleeUserId?: string
+          userId?: string
+          invitedMembers?: string[]
+          callerInfo?: { nickname?: string; avatarURL?: string }
+          calleeInfo?: { nickname?: string; avatarURL?: string }
+        }
+        if (event.type === 'incomingCall' && payload.callerUserId) {
+          if (payload.callerInfo && (payload.callerInfo.nickname || payload.callerInfo.avatarURL)) {
+            userCache[payload.callerUserId] = { ...userCache[payload.callerUserId], ...payload.callerInfo }
+            callkit?.callUi?.refreshProfiles?.()
+          } else if (!userCache[payload.callerUserId]) {
+            void primeAndRefresh([payload.callerUserId])
+          }
+        } else if (
+          (event.type === 'callAccepted' || event.type === 'singleCallAccepted') &&
+          payload.calleeUserId &&
+          payload.calleeInfo &&
+          (payload.calleeInfo.nickname || payload.calleeInfo.avatarURL)
+        ) {
+          userCache[payload.calleeUserId] = { ...userCache[payload.calleeUserId], ...payload.calleeInfo }
+          callkit?.callUi?.refreshProfiles?.()
+        } else if (event.type === 'groupCallInit') {
+          const candidates = Array.from(
+            new Set([payload.callerUserId, ...(payload.invitedMembers || [])])
+          ).filter((id): id is string => Boolean(id && id !== options.userId && !userCache[id]))
+          if (candidates.length > 0) void primeAndRefresh(candidates)
+        } else if (event.type === 'participantJoined' && payload.userId && !userCache[payload.userId]) {
+          void primeAndRefresh([payload.userId])
         }
         options.onEvent?.(event)
       },
@@ -205,13 +232,23 @@ export async function createCallKitHost(options: CreateCallKitHostOptions): Prom
     if (!userIds.length) return
     try {
       const profiles = await callkit.imAdapter.fetchUserInfoById(userIds)
+      if (disposed) return
       profiles.forEach((profile) => {
-        userCache[profile.userId] = { nickname: profile.nickname, avatarURL: profile.avatarURL }
+        userCache[profile.userId] = {
+          ...userCache[profile.userId],
+          ...(profile.nickname ? { nickname: profile.nickname } : {}),
+          ...(profile.avatarURL ? { avatarURL: profile.avatarURL } : {})
+        }
       })
     } catch (error) {
       log('拉取用户资料失败', error)
     }
   }
+
+  const primeAndRefresh = (userIds: string[]): Promise<void> =>
+    primeUserProfiles(userIds).then(() => {
+      if (!disposed) callUi.refreshProfiles?.()
+    })
 
   const fetchGroupMemberIds = async (groupId: string): Promise<string[]> => {
     const manager = client.groupManager

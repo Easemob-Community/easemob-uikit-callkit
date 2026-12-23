@@ -46,6 +46,7 @@ function createFakeCallUi() {
       return () => listeners.delete(listener)
     }),
     syncMediaToCore: vi.fn(),
+    refreshProfiles: vi.fn(),
     emit(view: unknown) {
       listeners.forEach((listener) => listener(view))
     }
@@ -257,6 +258,41 @@ describe('createCallKitHost', () => {
     // 监听已断开：再推 view 不该导航
     callUi.emit({ visible: true })
     expect(navigateTo).not.toHaveBeenCalled()
+  })
+
+  it('群呼来电与接听回传自动预热/写入缓存并触发 callUi.refreshProfiles', async () => {
+    await createCallKitHost(baseOptions)
+    const createdOptions = mocks.createCallkit.mock.calls[0][0]
+
+    createdOptions.onEvent({
+      type: 'groupCallInit',
+      payload: {
+        callId: 'call_g1',
+        groupId: 'g1',
+        callerUserId: 'caller_1',
+        invitedMembers: ['me', 'caller_1', 'member_2']
+      }
+    })
+    await Promise.resolve()
+    await Promise.resolve()
+
+    expect(callkit.imAdapter.fetchUserInfoById).toHaveBeenCalledWith(['caller_1', 'member_2'])
+    expect(callUi.refreshProfiles).toHaveBeenCalledTimes(1)
+    expect(createdOptions.resolveProfile('member_2')).toEqual({ nickname: '昵称_member_2' })
+
+    createdOptions.onEvent({
+      type: 'callAccepted',
+      payload: {
+        callId: 'call_2',
+        calleeUserId: 'callee_9',
+        calleeInfo: { nickname: '被叫九', avatarURL: 'https://a/9.png' }
+      }
+    })
+    expect(createdOptions.resolveProfile('callee_9')).toEqual({
+      nickname: '被叫九',
+      avatarURL: 'https://a/9.png'
+    })
+    expect(callUi.refreshProfiles).toHaveBeenCalledTimes(2)
   })
 
   it('dispose 之后 invitCall 抛错', async () => {

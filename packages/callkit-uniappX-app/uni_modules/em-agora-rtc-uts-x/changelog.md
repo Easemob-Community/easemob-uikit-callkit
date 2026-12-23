@@ -1,5 +1,14 @@
 # 更新日志
 
+## 1.1.1 (2026-12-15)
+稳定性、内存管理与平台规范加固。
+
+- 修复 Vapor 字节码模式下的页面内存泄漏：`AgoraVideoView` 不再长期持有 `UniNativeViewElement` 实例字段，避免跨桥代理缓存期间驻留 `UniPage` 与已销毁的 `Activity`。
+- 加固原生线程安全：Android `IRtcEngineEventHandler` 与 iOS `AgoraRtcEngineDelegate`、`AVCaptureDevice.requestAccess` 回调统一派发回主线程，避免标准模式下跨线程触发 UI 操作崩溃。
+- 改进 Android `<native-view>` 圆角裁剪：新增 `OnLayoutChangeListener` 在首次布局完成及宽高变化时自动重算圆角，支持圆角归零清理，并移除常驻轮询调试定时器。
+- 改进 `agora-video-view.uvue` 绑定时序：支持在 `<native-view>` `@init` 前排队 `bindVideo(uid)` 并在初始化后重放，`unbindVideo` 失败时上报真实已绑定 `uid`。
+- 修正 `utssdk/app-android/AndroidManifest.xml` 模块包名为 `uts.sdk.modules.emAgoraRtcUtsX`，并补齐 20 项 UTS 核心自动化回归测试。
+
 ## 1.1.0 (2026-12-01)
 补齐 uni-app x 工程能力，同时保留原生低层 API 的兼容性。
 

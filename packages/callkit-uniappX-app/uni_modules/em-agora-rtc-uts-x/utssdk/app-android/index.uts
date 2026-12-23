@@ -1,10 +1,12 @@
 import View from 'android.view.View'
+import OnLayoutChangeListener from 'android.view.View.OnLayoutChangeListener'
 import TextureView from 'android.view.TextureView'
 import SurfaceView from 'android.view.SurfaceView'
 import ViewOutlineProvider from 'android.view.ViewOutlineProvider'
 import Outline from 'android.graphics.Outline'
 import Color from 'android.graphics.Color'
 import Build from 'android.os.Build'
+import Looper from 'android.os.Looper'
 import {
   ChannelMediaOptions,
   Constants,
@@ -28,8 +30,21 @@ var rtcEngine: RtcEngine | null = null
 var rtcAppId = ''
 var rtcEventCallback: RtcEventCallback | null = null
 
+/** Agora 原生回调运行在 SDK 内部线程，统一派发回主线程，避免 uni-app x 标准模式跨线程触发 UI 更新。 */
+function runOnMainThread(action : () => void) {
+  if (Looper.myLooper() == Looper.getMainLooper()) {
+    action()
+  } else {
+    UTSAndroid.getDispatcher('main').async(function(_) {
+      action()
+    }, null)
+  }
+}
+
 function emit(event: string, data: UTSJSONObject) {
-  rtcEventCallback?.(event, data)
+  runOnMainThread(() => {
+    rtcEventCallback?.(event, data)
+  })
 }
 
 class AgoraRtcEventHandler extends IRtcEngineEventHandler {
@@ -92,8 +107,13 @@ export function requestPermissions(options: PermissionOptions, callback: (grante
   const needBluetoothPermission = options.audio != false && Build.VERSION.SDK_INT >= 31
   const bluetoothPermissions: string[] = []
   if (needBluetoothPermission) bluetoothPermissions.push('android.permission.BLUETOOTH_CONNECT')
+  const notifyResult = (granted : boolean) => {
+    runOnMainThread(() => {
+      callback(granted)
+    })
+  }
   if (permissions.length == 0) {
-    callback(true)
+    notifyResult(true)
     return
   }
   UTSAndroid.requestSystemPermission(
@@ -101,18 +121,18 @@ export function requestPermissions(options: PermissionOptions, callback: (grante
     permissions,
     (allRight: boolean, _grantedList: string[]) => {
       if (!allRight || !needBluetoothPermission) {
-        callback(allRight)
+        notifyResult(allRight)
         return
       }
       // 蓝牙只影响可选音频路由，拒绝后仍返回已获批的基础通话权限结果。
       UTSAndroid.requestSystemPermission(
         UTSAndroid.getUniActivity()!,
         bluetoothPermissions,
-        (_allRight: boolean, _bluetoothGrantedList: string[]) => callback(true),
-        (_bluetoothDoNotAskAgain: boolean, _bluetoothGrantedList: string[]) => callback(true)
+        (_allRight: boolean, _bluetoothGrantedList: string[]) => notifyResult(true),
+        (_bluetoothDoNotAskAgain: boolean, _bluetoothGrantedList: string[]) => notifyResult(true)
       )
     },
-    (_baseDoNotAskAgain: boolean, _grantedList: string[]) => callback(false)
+    (_baseDoNotAskAgain: boolean, _grantedList: string[]) => notifyResult(false)
   )
 }
 
@@ -295,10 +315,10 @@ export function destroyRtcEngine() {
  */
 // #ifdef UNI-APP-X
 export class AgoraVideoView {
-  private element : UniNativeViewElement
   private videoView : View | null = null
   private surfaceView : SurfaceView | null = null
   private textureView : TextureView | null = null
+  private layoutListener : AgoraVideoLayoutListener | null = null
   private hasBound = false
   private boundUid = 0
   private boundRenderMode = ''
@@ -306,15 +326,16 @@ export class AgoraVideoView {
   private cornerRadius : number = 0
 
   constructor(element : UniNativeViewElement, renderType : string, cornerRadius : number) {
-    this.element = element
     this.renderType = renderType
     this.cornerRadius = cornerRadius
-    this.bindNativeView()
+    // 不把 UniNativeViewElement 存为实例字段：Vapor 模式下 JS 桥的 ProxyModule 会缓存 UTS 实例直到 JS GC，
+    // 若持有 element 会连带引用 UniPage 与已销毁的 Activity 触发 LeakCanary 报警。
+    this.bindNativeView(element)
   }
 
-  private bindNativeView() {
+  private bindNativeView(element : UniNativeViewElement) {
     // 与官方 native-button 一致：用 native-view 所在 Activity 作为 Context。
-    const context = this.element.getAndroidActivity()
+    const context = element.getAndroidActivity()
     if (context == null) {
       console.log('[agora-view] bindNativeView 跳过：Activity 为空')
       return
@@ -329,42 +350,20 @@ export class AgoraVideoView {
       view.setBackgroundColor(Color.BLACK)
       this.surfaceView = view as SurfaceView
     }
-    this.element.bindAndroidView(view)
-    console.log('[agora-view] 已创建并挂载 ' + (useTexture ? 'TextureView' : 'SurfaceView'))
-    this.logViewState('挂载后')
-    this.scheduleViewStateLog('挂载后 600ms', 600)
-    this.scheduleViewStateLog('挂载后 2000ms', 2000)
+    const listener = new AgoraVideoLayoutListener(this)
+    this.layoutListener = listener
+    view.addOnLayoutChangeListener(listener)
+    element.bindAndroidView(view)
     if (this.cornerRadius > 0) this.applyCornerClip()
   }
 
-  /** 打印原生视图与 Surface 的实时状态，用于定位黑屏问题。 */
-  private logViewState(tag : string) {
-    const view = this.videoView
-    if (view == null) {
-      console.log('[agora-view] ' + tag + ' view=null')
-      return
-    }
-    let surfaceInfo = ''
-    const sv = this.surfaceView
-    if (sv != null) {
-      const surface = sv!.getHolder().getSurface()
-      surfaceInfo = ' surfaceValid=' + surface.isValid()
-    } else {
-      const tv = this.textureView
-      if (tv != null) surfaceInfo = ' textureAvailable=' + tv!.isAvailable()
-    }
-    console.log('[agora-view] ' + tag
-      + ' size=' + view!.getWidth() + 'x' + view!.getHeight()
-      + ' attached=' + view!.isAttachedToWindow()
-      + ' windowVisibility=' + view!.getWindowVisibility()
-      + ' visibility=' + view!.getVisibility()
-      + surfaceInfo)
+  /** 布局尺寸确定或变化后重算圆角裁剪轮廓，解决刚挂载时宽高为 0 匹配不到父容器的问题。 */
+  onViewLayoutChanged() {
+    if (this.cornerRadius > 0) this.applyCornerClip()
   }
 
-  private scheduleViewStateLog(tag : string, delay : number) {
-    setTimeout(() => {
-      this.logViewState(tag)
-    }, delay)
+  getBoundUid() : number {
+    return this.boundUid
   }
 
   /** uid=0 绑定本地预览，uid>0 绑定远端用户；返回原生错误码，0 表示成功。 */
@@ -373,8 +372,6 @@ export class AgoraVideoView {
     if (renderMode != 'fit' && renderMode != 'hidden') return -2
     const view = this.videoView
     if (view == null) return -1
-    console.log('[agora-view] bindVideo uid=' + uid + ' mode=' + renderMode + ' hasBound=' + this.hasBound)
-    this.logViewState('绑定前')
     if (this.hasBound && this.boundUid == uid && this.boundRenderMode == renderMode) return 0
     if (this.hasBound) {
       const clearResult = this.clearBoundVideoView()
@@ -387,9 +384,6 @@ export class AgoraVideoView {
       this.boundRenderMode = renderMode
       if (this.cornerRadius > 0) this.applyCornerClip()
     }
-    console.log('[agora-view] bindVideo uid=' + uid + ' result=' + result)
-    this.logViewState('绑定后')
-    this.scheduleViewStateLog('绑定后 600ms', 600)
     return result
   }
 
@@ -409,13 +403,19 @@ export class AgoraVideoView {
 
   setCornerRadius(radius : number) {
     this.cornerRadius = radius
-    if (radius > 0) this.applyCornerClip()
+    if (radius > 0) {
+      this.applyCornerClip()
+    } else {
+      this.clearCornerClip()
+    }
   }
 
   setDragTranslation(dx : number, dy : number) {
+    const video = this.videoView
+    if (video == null) return
     const container = this.findDragContainer()
     if (container == null) return
-    const density = this.element.getAndroidActivity()!.getResources().getDisplayMetrics().density
+    const density = video!.getResources().getDisplayMetrics().density
     container!.setTranslationX((dx * density).toFloat())
     container!.setTranslationY((dy * density).toFloat())
   }
@@ -451,7 +451,7 @@ export class AgoraVideoView {
   private applyCornerClip() {
     const video = this.videoView
     if (video == null || this.cornerRadius <= 0) return
-    const density = this.element.getAndroidActivity()!.getResources().getDisplayMetrics().density
+    const density = video!.getResources().getDisplayMetrics().density
     const radius = (this.cornerRadius * density).toFloat()
     video!.setOutlineProvider(new AgoraVideoOutlineProvider(radius))
     video!.setClipToOutline(true)
@@ -475,10 +475,79 @@ export class AgoraVideoView {
     }
   }
 
-  /** 组件卸载时解绑画面并释放原生视图引用。 */
+  private clearCornerClip() {
+    const video = this.videoView
+    if (video == null) return
+    video!.setClipToOutline(false)
+    var current : View = video!
+    var level = 0
+    while (level < 4) {
+      const up = current.getParent()
+      if (up == null) return
+      const container = up as View
+      const widthDiff = Math.abs(container.getWidth() - video!.getWidth())
+      const heightDiff = Math.abs(container.getHeight() - video!.getHeight())
+      if (widthDiff <= 2 && heightDiff <= 2) {
+        container.setClipToOutline(false)
+        return
+      }
+      current = container
+      level += 1
+    }
+  }
+
+  /** 组件卸载时解绑画面并释放原生视图引用与布局监听器。 */
   destroy() {
     this.clearBoundVideoView()
+    const view = this.videoView
+    const listener = this.layoutListener
+    if (listener != null) {
+      listener!.detach()
+    }
+    if (view != null) {
+      if (listener != null) {
+        view!.removeOnLayoutChangeListener(listener!)
+      }
+      this.clearCornerClip()
+    }
+    this.layoutListener = null
+    this.surfaceView = null
+    this.textureView = null
     this.videoView = null
+  }
+}
+
+class AgoraVideoLayoutListener implements OnLayoutChangeListener {
+  private owner : AgoraVideoView | null
+
+  constructor(owner : AgoraVideoView) {
+    this.owner = owner
+  }
+
+  detach() {
+    this.owner = null
+  }
+
+  override onLayoutChange(
+    v : View | null,
+    left : Int,
+    top : Int,
+    right : Int,
+    bottom : Int,
+    oldLeft : Int,
+    oldTop : Int,
+    oldRight : Int,
+    oldBottom : Int
+  ) {
+    const target = this.owner
+    if (target == null) return
+    const width = right - left
+    const height = bottom - top
+    const oldWidth = oldRight - oldLeft
+    const oldHeight = oldBottom - oldTop
+    if (width > 0 && height > 0 && (width != oldWidth || height != oldHeight)) {
+      target!.onViewLayoutChanged()
+    }
   }
 }
 

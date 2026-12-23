@@ -104,7 +104,7 @@ export function useCallUi(props: CallUiProps, emit: CallUiEmit, hooks: CallUiHoo
   const joinedUid = ref(0)
   const audioMuted = ref(Boolean(props.initialAudioMuted))
   const videoMuted = ref(Boolean(props.initialVideoMuted))
-  const speakerphoneEnabled = ref((props.mediaType || 'video') === 'video')
+  const speakerphoneEnabled = ref(true)
   const previewSuspended = ref(false)
   const reconnecting = ref(false)
   const statusText = ref('准备通话')
@@ -116,6 +116,8 @@ export function useCallUi(props: CallUiProps, emit: CallUiEmit, hooks: CallUiHoo
   let windowResizeHandler: ((event: any) => void) | null = null
   let appPreviewHideHandler: (() => void) | null = null
   let appPreviewShowHandler: (() => void) | null = null
+  let appPreviewHideBound = false
+  let appPreviewShowBound = false
   let previewAppQueue: Promise<void> = Promise.resolve()
   let previewAppRunning = false
   let previewAppDesired: boolean | null = null
@@ -161,7 +163,7 @@ export function useCallUi(props: CallUiProps, emit: CallUiEmit, hooks: CallUiHoo
   function reportError(error: any) {
     if (disposed.value || (error && error.category === RTC_ERROR_CATEGORY.CANCELLED)) return
     const normalized = error instanceof Error ? error : new Error(String(error))
-    rtcLogger.error('UI ERROR', normalized)
+    rtcLogger.error('UI ERROR', { error: normalized })
     lastError.value = normalized
     statusText.value = (normalized as any).userMessage || normalized.message || String(normalized)
     emit('error', normalized)
@@ -325,7 +327,7 @@ export function useCallUi(props: CallUiProps, emit: CallUiEmit, hooks: CallUiHoo
     statusText.value = '正在加入频道'
     emit('joining')
     try {
-      return await session.join({
+      const result = await session.join({
         appId,
         channelName,
         token: props.token,
@@ -345,6 +347,21 @@ export function useCallUi(props: CallUiProps, emit: CallUiEmit, hooks: CallUiHoo
           video: isVideo.value
         }
       } as any)
+      // RtcCallSession 入房默认按 publishVideo 设音频路由（语音为听筒）；
+      // CallKit 音视频统一默认开启扬声器，目标态与 publishVideo 不同时在入房后覆盖路由。
+      if (!disposed.value && typeof session.setSpeakerphoneEnabled === 'function' &&
+        Boolean(speakerphoneEnabled.value) !== Boolean(isVideo.value)) {
+        try {
+          await session.setSpeakerphoneEnabled(Boolean(speakerphoneEnabled.value))
+        } catch (routeError: any) {
+          if (routeError && routeError.category === RTC_ERROR_CATEGORY.CANCELLED) throw routeError
+          rtcLogger.warn('DEFAULT AUDIO ROUTE OVERRIDE ERROR', {
+            enabled: Boolean(speakerphoneEnabled.value),
+            error: routeError
+          })
+        }
+      }
+      return result
     } catch (error: any) {
       if (error && error.category === RTC_ERROR_CATEGORY.CANCELLED) {
         if (!disposed.value) updateCallState(CALL_UI_STATE.IDLE, session.state)
@@ -491,22 +508,30 @@ export function useCallUi(props: CallUiProps, emit: CallUiEmit, hooks: CallUiHoo
         if (generation === previewAppGeneration) queueAppPreview(false)
       }
     }
-    if (typeof (uni as any).onAppHide === 'function') (uni as any).onAppHide(appPreviewHideHandler)
-    if (typeof (uni as any).onAppShow === 'function') (uni as any).onAppShow(appPreviewShowHandler)
+    if (typeof (uni as any).onAppHide === 'function' && !appPreviewHideBound) {
+      ;(uni as any).onAppHide(appPreviewHideHandler)
+      appPreviewHideBound = true
+    }
+    if (typeof (uni as any).onAppShow === 'function' && !appPreviewShowBound) {
+      ;(uni as any).onAppShow(appPreviewShowHandler)
+      appPreviewShowBound = true
+    }
   }
 
   function unregisterAppPreviewEvents() {
     previewAppGeneration += 1
     if (typeof uni !== 'undefined') {
-      if (appPreviewHideHandler && typeof (uni as any).offAppHide === 'function') {
+      if (appPreviewHideHandler && appPreviewHideBound && typeof (uni as any).offAppHide === 'function') {
         ;(uni as any).offAppHide(appPreviewHideHandler)
       }
-      if (appPreviewShowHandler && typeof (uni as any).offAppShow === 'function') {
+      if (appPreviewShowHandler && appPreviewShowBound && typeof (uni as any).offAppShow === 'function') {
         ;(uni as any).offAppShow(appPreviewShowHandler)
       }
     }
     appPreviewHideHandler = null
     appPreviewShowHandler = null
+    appPreviewHideBound = false
+    appPreviewShowBound = false
   }
 
   function queueAppPreview(hidden: boolean): Promise<void> {

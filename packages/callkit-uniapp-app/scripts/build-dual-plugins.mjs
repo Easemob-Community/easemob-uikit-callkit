@@ -50,6 +50,35 @@ function isPublicSource(file) {
   return !file.endsWith('.test.ts') && !file.endsWith('.DS_Store')
 }
 
+function syncPlatformExtVersions(node, version) {
+  if (!node || typeof node !== 'object') return node
+  if (Array.isArray(node)) return node.map(item => syncPlatformExtVersions(item, version))
+  const next = {}
+  for (const [key, value] of Object.entries(node)) {
+    next[key] = key === 'extVersion' && typeof value === 'string'
+      ? version
+      : syncPlatformExtVersions(value, version)
+  }
+  return next
+}
+
+function validatePlatformMatrix(node, version, id, trail = 'platforms') {
+  if (!node || typeof node !== 'object') return
+  for (const [key, value] of Object.entries(node)) {
+    const currentPath = `${trail}.${key}`
+    if (typeof value === 'string') {
+      if (['y', 'n', 'u', '-'].includes(value)) {
+        throw new Error(`${id} ${currentPath} 使用了旧版或未明确平台值 "${value}"，请改用版本对象或 "x"`)
+      }
+      if (key === 'extVersion' && value !== version) {
+        throw new Error(`${id} ${currentPath} (${value}) 与插件版本 (${version}) 不一致`)
+      }
+    } else if (value && typeof value === 'object') {
+      validatePlatformMatrix(value, version, id, currentPath)
+    }
+  }
+}
+
 async function buildPlugin({ id, extension, manifest, platformDir }) {
   const targetDir = path.join(releaseDir, id)
   await rm(targetDir, { recursive: true, force: true })
@@ -64,10 +93,19 @@ async function buildPlugin({ id, extension, manifest, platformDir }) {
     ? 'skills/em-callkit-app-integration'
     : 'skills/em-callkit-app-x-integration'
   await copyTree(skillDir, targetDir, isPublicSource)
-  await writeFile(path.join(targetDir, 'package.json'), `${JSON.stringify(manifest, null, 2)}\n`)
 
+  const normalizedManifest = {
+    ...manifest,
+    uni_modules: {
+      ...manifest.uni_modules,
+      platforms: syncPlatformExtVersions(manifest.uni_modules?.platforms, manifest.version)
+    }
+  }
+  await writeFile(path.join(targetDir, 'package.json'), `${JSON.stringify(normalizedManifest, null, 2)}\n`)
+
+  // DCloud uni_modules 规范统一使用小写 readme.md 与 changelog.md
   const readmeSource = id === 'em-callkit-app' ? 'README.md' : 'README.x.md'
-  await cp(path.join(sourceDir, readmeSource), path.join(targetDir, 'README.md'))
+  await cp(path.join(sourceDir, readmeSource), path.join(targetDir, 'readme.md'))
 
   // 插件市场要求根目录 changelog.md 与版本号更新日志自动同步
   const changelogSource = id === 'em-callkit-app' ? 'changelog.md' : 'changelog.x.md'
@@ -96,7 +134,9 @@ async function hashEntry(root, relative) {
 async function validatePackage(targetDir, id) {
   const files = await listFiles(targetDir)
   if (!files.includes('package.json')) throw new Error(`${id} 缺少 package.json`)
-  if (!files.includes('README.md')) throw new Error(`${id} 缺少 README.md`)
+  if (!files.includes('readme.md')) throw new Error(`${id} 缺少小写 readme.md`)
+  if (files.includes('README.md')) throw new Error(`${id} 不应保留大写 README.md，请统一为小写 readme.md`)
+  if (!files.includes('changelog.md')) throw new Error(`${id} 缺少 changelog.md`)
   if (files.some(file => file.endsWith('.DS_Store') || file.includes('unpackage'))) {
     throw new Error(`${id} 包含缓存或系统文件`)
   }
@@ -104,11 +144,15 @@ async function validatePackage(targetDir, id) {
     ? 'skills/em-callkit-app-integration/SKILL.md'
     : 'skills/em-callkit-app-x-integration/SKILL.md'
   if (!files.includes(expectedSkill)) throw new Error(`${id} 缺少 ${expectedSkill}`)
-  if (id === 'em-callkit-app' && files.some(file => file.endsWith('.uvue') || file.startsWith('composables/') || file.startsWith('skills/em-callkit-app-x-'))) {
-    throw new Error('传统包不得包含 uvue、composable 或 x 包 skill')
+  const expectedEntryComponent = id === 'em-callkit-app'
+    ? 'components/em-callkit-app/em-callkit-app.nvue'
+    : 'components/em-callkit-app-x/em-callkit-app-x.uvue'
+  if (!files.includes(expectedEntryComponent)) throw new Error(`${id} 缺少同名入口组件 ${expectedEntryComponent}`)
+  if (id === 'em-callkit-app' && files.some(file => file.endsWith('.uvue') || file.startsWith('composables/') || file.startsWith('components/em-callkit-app-x/') || file.startsWith('skills/em-callkit-app-x-'))) {
+    throw new Error('传统包不得包含 uvue、composable 或 x 包专属组件/skill')
   }
-  if (id === 'em-callkit-app-x' && files.some(file => file.endsWith('.nvue') || file.startsWith('mixins/') || file.startsWith('skills/em-callkit-app-integration/'))) {
-    throw new Error('x 包不得包含 nvue、mixin 或传统包 skill')
+  if (id === 'em-callkit-app-x' && files.some(file => file.endsWith('.nvue') || file.startsWith('mixins/') || file.startsWith('components/em-callkit-app/') || file.startsWith('skills/em-callkit-app-integration/'))) {
+    throw new Error('x 包不得包含 nvue、mixin 或传统包专属组件/skill')
   }
 
   const textExtensions = new Set(['.ts', '.js', '.json', '.nvue', '.uvue', '.md'])
@@ -125,10 +169,24 @@ async function validatePackage(targetDir, id) {
   }
 
   const manifest = await readJson(path.join(targetDir, 'package.json'))
+  if (!manifest.description || manifest.description.length > 50) {
+    throw new Error(`${id} description 不能为空且不得超过 50 个字符（当前 ${manifest.description?.length || 0}）`)
+  }
+  if (Array.isArray(manifest.keywords) && manifest.keywords.length > 5) {
+    throw new Error(`${id} keywords 不得超过 5 个（当前 ${manifest.keywords.length}）`)
+  }
   const expectedDependency = id === 'em-callkit-app' ? 'em-agora-rtc-uts' : 'em-agora-rtc-uts-x'
   const dependencies = manifest.uni_modules?.dependencies
   if (JSON.stringify(dependencies) !== JSON.stringify([expectedDependency])) {
     throw new Error(`${id} RTC 依赖声明错误`)
+  }
+  if (!manifest.uni_modules?.platforms?.cloud) {
+    throw new Error(`${id} 缺少 uni_modules.platforms.cloud 声明`)
+  }
+  validatePlatformMatrix(manifest.uni_modules?.platforms, manifest.version, id)
+  const changelog = await readFile(path.join(targetDir, 'changelog.md'), 'utf8')
+  if (!changelog.includes(`## ${manifest.version}`)) {
+    throw new Error(`${id} changelog.md 缺少当前版本 ${manifest.version} 的更新记录`)
   }
   return files.length
 }

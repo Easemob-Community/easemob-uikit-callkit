@@ -36,6 +36,11 @@ export default {
       default: true
     }
   },
+  data() {
+    return {
+      nativeBindErrorObserved: false
+    }
+  },
   watch: {
     uid() {
       this.refresh()
@@ -74,11 +79,14 @@ export default {
       }
       const view = this.$refs.nativeVideo
       if (!view || typeof view.bindVideo !== 'function') return -1
+      this.nativeBindErrorObserved = false
       const result = view.bindVideo(uid)
-      // iOS nvue 方法调用成功也可能返回 null/undefined，只有数字错误码才可上报。
-      if (typeof result === 'number' && result !== 0) {
+      // 底层 agora-video-view 若已同步触发 @bind-error 则不再重复派发；
+      // 仅对未触发事件但返回非 0 数字码的路径（如早退校验或桩对象）兜底上报一次。
+      if (!this.nativeBindErrorObserved && typeof result === 'number' && result !== 0) {
         this.$emit('bind-error', { code: result, uid, operation: 'bindVideo' })
       }
+      this.nativeBindErrorObserved = false
       return result
     },
     unbindVideo() {
@@ -87,6 +95,7 @@ export default {
       return view.unbindVideo()
     },
     onBindError(event) {
+      this.nativeBindErrorObserved = true
       this.$emit('bind-error', event)
     }
   }

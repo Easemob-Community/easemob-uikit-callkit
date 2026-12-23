@@ -1,10 +1,18 @@
+import { createGroupMeasurements, groupGridLayout, stageStyle, CARD_GAP, STAGE_PADDING } from './groupGridLayout'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { CallKitCore, CallKitEvent } from '@easemob-community/callkit-core-v5'
 import { createCallUiBridge } from './callUiBridge'
 import { attachCallStageHost, CALL_STAGE_ACTION } from './callStageHost'
 
 // Load Node-only test APIs without adding Node types to the App runtime package.
-const { readFileSync } = await vi.importActual<{ readFileSync(path: URL, encoding: 'utf8'): string }>('node:fs')
+const { readFileSync, readdirSync } = await vi.importActual<{
+  readFileSync(path: URL, encoding: 'utf8'): string
+  readdirSync(path: URL, options: { withFileTypes: true }): Array<{ name: string; isDirectory(): boolean }>
+}>('node:fs')
+const { parse: parseSfc, compileTemplate } = await vi.importActual<{
+  parse(source: string, options?: { filename?: string }): { descriptor: { template: { content: string } | null }; errors: unknown[] }
+  compileTemplate(options: { id: string; filename: string; source: string }): { errors: Array<Error | { message: string }> }
+}>('vue/compiler-sfc')
 const { runInNewContext } = await vi.importActual<{
   runInNewContext(code: string, globals: Record<string, unknown>, options: { filename: string }): any
 }>('node:vm')
@@ -306,16 +314,19 @@ describe('executable nvue media queues', () => {
   })
 })
 
-function previewHarness(componentPath: string, uni: Record<string, unknown>) {
+function previewHarness(componentPath: string, uni: Record<string, unknown>, weex?: unknown) {
   const session = { engineReady: true, state: 'idle', onStateChange: vi.fn(), on: vi.fn(),
     stopPreview: vi.fn(async () => {}), startPreview: vi.fn(async () => {}), dispose: vi.fn(async () => {}),
-    join: vi.fn(async (_options: any) => {}), muteLocalAudio: vi.fn(async (_muted: boolean) => {}), enableLocalVideo: vi.fn(async (_enabled: boolean) => {}) }
+    join: vi.fn(async (_options: any) => {}), muteLocalAudio: vi.fn(async (_muted: boolean) => {}),
+    enableLocalVideo: vi.fn(async (_enabled: boolean) => {}), setSpeakerphoneEnabled: vi.fn(async (_enabled: boolean) => {}) }
   const mixin = loadOptions('../../../../uni_modules/em-callkit-app/mixins/call-ui.js', {
     uni, RtcCallSession: class { constructor() { return session } },
     CALL_STATE: { IDLE: 'idle', READY: 'ready', JOINED: 'joined' }, RTC_EVENT: {}, RTC_CONNECTION_STATE: {},
-    RTC_ERROR_CATEGORY: { CANCELLED: 'cancelled' }, rtcLogger: { error: vi.fn() }
+    RTC_ERROR_CATEGORY: { CANCELLED: 'cancelled' }, rtcLogger: { warn: vi.fn(), error: vi.fn() }
   })
-  const component = loadOptions(componentPath, { uni, callComponent: mixin })
+  const component = loadOptions(componentPath, {
+    uni, weex, callComponent: mixin, createGroupMeasurements, groupGridLayout, stageStyle, CARD_GAP, STAGE_PADDING
+  })
   const vm = instance(component, { autoJoin: false, mediaType: 'video', appId: 'app', channelName: 'channel' })
   vm.onPreviewResumed = vi.fn()
   vm.beforeCallDispose = vi.fn()
@@ -429,6 +440,14 @@ describe('shared component App preview lifecycle', () => {
     expect(vm.videoMuted).toBe(true)
     await vm.join()
     expect(session.join).toHaveBeenCalledWith(expect.objectContaining({ initialAudioMuted: true, initialVideoMuted: true }))
+    expect(session.setSpeakerphoneEnabled).not.toHaveBeenCalled()
+
+    // 音频通话默认 speakerphoneEnabled=true，并在 session.join 后显式将原生路由切换为扬声器
+    const audioHarness = previewHarness(previewComponents[0], {})
+    audioHarness.vm.mediaType = 'audio'
+    expect(audioHarness.vm.speakerphoneEnabled).toBe(true)
+    await audioHarness.vm.join()
+    expect(audioHarness.session.setSpeakerphoneEnabled).toHaveBeenCalledWith(true)
   })
 
   it.each(['audio', 'video'] as const)('does not emit an old %s result after component disposal', async (kind) => {
@@ -496,5 +515,292 @@ describe('iOS-compatible em-call-video-view bind results', () => {
     const event = { detail: { uid: 1, code: -7, operation: 'bindVideo' } }
     vm.onBindError(event)
     expect(vm.$emit).toHaveBeenLastCalledWith('bind-error', event)
+  })
+
+  it('does not emit duplicate bind-error when nativeVideo synchronously emits @bind-error and returns nonzero', () => {
+    const vm = instance(video)
+    const nativeEvent = { code: -4, uid: 1, operation: 'bindVideo' }
+    vm.$refs.nativeVideo = {
+      bindVideo: vi.fn(() => {
+        vm.onBindError(nativeEvent)
+        return -4
+      })
+    }
+    expect(vm.bindVideo(1)).toBe(-4)
+    expect(vm.$emit).toHaveBeenCalledTimes(1)
+    expect(vm.$emit).toHaveBeenCalledWith('bind-error', nativeEvent)
+  })
+})
+
+describe('uni-app x uvue & composable UTS contract guards', () => {
+  it('uses RtcCallSession for uvue stage preview and structured UTSJSONObject payloads for rtcLogger', () => {
+    const uvueStage = readFileSync(new URL('../../components/em-call-stage/em-call-stage.uvue', import.meta.url), 'utf8')
+    expect(uvueStage).toContain("from '@/uni_modules/em-agora-rtc-uts-x/rtc-call-session'")
+    expect(uvueStage).not.toContain('PREVIEW_OWNER')
+
+    const uvueOneToOne = readFileSync(
+      new URL('../../components/agora-call-one-to-one/agora-call-one-to-one.uvue', import.meta.url),
+      'utf8'
+    )
+    const useCallUiSource = readFileSync(new URL('../../composables/useCallUi.ts', import.meta.url), 'utf8')
+    for (const source of [uvueOneToOne, useCallUiSource]) {
+      expect(source).not.toMatch(/rtcLogger\.(?:debug|info|warn|error)\([^,]+,\s*(?:error|normalized)\s*\)/)
+    }
+
+    const xEntry = readFileSync(
+      new URL('../../components/em-callkit-app-x/em-callkit-app-x.uvue', import.meta.url),
+      'utf8'
+    )
+    expect(xEntry).toContain('../em-call-stage/em-call-stage.uvue')
+  })
+
+  it('measures the nvue viewport and expanded controls with native refs and releases the fallback timer', async () => {
+    vi.useFakeTimers()
+    const grid = { width: 402, height: 456 }
+    const controls = { width: 402, height: 212 }
+    const getComponentRect = vi.fn((size, done) => done({ size }))
+    const { vm, component } = previewHarness(previewComponents[1], {}, {
+      requireModule: (name: string) => name === 'dom' ? { getComponentRect } : null
+    })
+    try {
+      vm.$refs = { gridScroll: grid, groupControls: controls }
+      vm.remoteUids = [11, 22]
+      component.mounted.call(vm)
+      await flush()
+      expect(vm.cardWidth).toBe(162)
+      grid.height = 376
+      await vi.advanceTimersByTimeAsync(2000)
+      expect(vm.cardWidth).toBe(132)
+      vm.expandedUid = 11
+      component.watch.gridMeasureKey.call(vm)
+      await flush()
+      expect(vm.controlsHeight).toBe(212)
+      vm.expandedUid = null
+      component.watch.gridMeasureKey.call(vm)
+      await flush()
+      expect(vm.cardWidth).toBe(132)
+      component.methods.beforeCallDispose.call(vm)
+      const calls = getComponentRect.mock.calls.length
+      await vi.advanceTimersByTimeAsync(4000)
+      expect(getComponentRect).toHaveBeenCalledTimes(calls)
+    } finally {
+      vm.gridMeasure.stop()
+      vi.useRealTimers()
+    }
+  })
+
+  it('shares measured bounds across video, tap layers and pending cards until expanded', () => {
+    const { vm } = previewHarness(previewComponents[1], {})
+    vm.remoteUids = [11]
+    vm.pendingParticipants = [{ userId: 'waiting' }]
+    vm.gridViewport = { width: 402, height: 456 }
+    const size = { width: '162px', height: '216px' }
+    expect(vm.tileVideoStyle(0)).toEqual(size)
+    expect(vm.tilePlaceholderBoxStyle(11)).toMatchObject(size)
+    const last = { ...size, position: 'absolute', top: '224px', left: '108px', marginBottom: '0px' }
+    expect(vm.flowCardStyle(vm.pendingFlowIndex(0))).toMatchObject(last)
+    vm.pendingParticipants = []
+    vm.remoteUids.push(22)
+    for (const rotation of [0, 90, 270]) {
+      vm.onVideoSizeChanged({ uid: 22, width: 1280, height: 720, rotation })
+      vm.remoteVideoOffUids = rotation === 90 ? [22] : []
+      expect(vm.tileStyle(22, vm.remoteFlowIndex(1))).toMatchObject(last)
+    }
+    vm.expandedUid = 22
+    expect(vm.gridLayout).toBeNull()
+    expect(vm.tileStyle(0).position).toBe('relative')
+    vm.expandedUid = null
+    expect(vm.tileStyle(22, vm.remoteFlowIndex(1))).toMatchObject(last)
+    vm.remoteUids.pop()
+    expect(vm.cardWidth).toBe(185)
+    vm.mediaType = 'audio'
+    expect(vm.gridLayout).toBeNull()
+    expect(vm.cardWidth).toBe(vm.cardHeight)
+  })
+
+  it('adapts group call columns, row-end margins, centered partial rows, and 3:4 video vs 1:1 audio cards', () => {
+    const createGroupVm = (props: Record<string, unknown> = {}) => {
+      const { vm } = previewHarness(previewComponents[1], {
+        getSystemInfoSync: () => ({ windowWidth: 375, windowHeight: 812, safeAreaInsets: { top: 44, bottom: 34 } })
+      })
+      vm.windowWidth = 375
+      vm.windowHeight = 812
+      Object.assign(vm, props)
+      return vm
+    }
+
+    const flowMargins = (vm: any): string[] => {
+      const margins: string[] = []
+      if (!vm.isExpandedUid(0)) margins.push(vm.tileStyle(0, 0).marginRight)
+      vm.displayRemoteUids.forEach((uid: number, idx: number) => {
+        if (!vm.isExpandedUid(uid)) margins.push(vm.tileStyle(uid, vm.remoteFlowIndex(idx)).marginRight)
+      })
+      vm.pendingParticipants.forEach((_: unknown, idx: number) => {
+        margins.push(vm.flowCardStyle(vm.pendingFlowIndex(idx)).marginRight)
+      })
+      return margins
+    }
+
+    // 1 人：2 列单卡宽度，零右间距，水平居中
+    const one = createGroupVm()
+    expect(one.featuredWidth).toBe(351)
+    expect(one.gridColumns).toBe(2)
+    expect(one.cardWidth).toBe(171) // floor((351 - 8) / 2)，不再多扣行末 8px
+    expect(one.cardHeight).toBe(228) // 3:4 视频竖卡
+    expect(one.gridStyle).toEqual({ width: '351px', justifyContent: 'center' })
+    expect(flowMargins(one)).toEqual(['0px'])
+
+    // 3 人（1 本地 + 1 已入房 + 1 待入房）：2 列“上 2 下 1 居中”
+    const three = createGroupVm({ pendingParticipants: [{ userId: 'u_pending', state: 'invited' }] })
+    three.remoteUids = [101]
+    expect(three.participantCount).toBe(3)
+    expect(three.gridColumns).toBe(2)
+    expect(flowMargins(three)).toEqual(['8px', '0px', '0px'])
+
+    // 4 人：2×2 田字格
+    const four = createGroupVm({ pendingParticipants: [{ userId: 'u3' }, { userId: 'u4' }] })
+    four.remoteUids = [101]
+    expect(four.participantCount).toBe(4)
+    expect(four.gridColumns).toBe(2)
+    expect(flowMargins(four)).toEqual(['8px', '0px', '8px', '0px'])
+
+    // 5 人（默认 columns=3）：3 列“上 3 下 2 居中”
+    const five = createGroupVm({ pendingParticipants: [{ userId: 'u4' }, { userId: 'u5' }] })
+    five.remoteUids = [101, 102]
+    expect(five.participantCount).toBe(5)
+    expect(five.gridColumns).toBe(3)
+    expect(five.cardWidth).toBe(111) // floor((351 - 16) / 3)
+    expect(flowMargins(five)).toEqual(['8px', '8px', '0px', '8px', '0px'])
+
+    // 显式传 columns=4：5 人起支持 4 列（上 4 下 1 居中）
+    const fiveFourCols = createGroupVm({ columns: 4, pendingParticipants: [{ userId: 'u5' }] })
+    fiveFourCols.remoteUids = [101, 102, 103]
+    expect(fiveFourCols.gridColumns).toBe(4)
+    expect(flowMargins(fiveFourCols)).toEqual(['8px', '8px', '8px', '0px', '0px'])
+
+    // 视频模式点击展开主窗口 + 底部缩略网格，再点击主窗口收回并恢复相对定位
+    five.handleGridTap(101)
+    expect(five.expanded).toBe(true)
+    expect(five.tileStyle(101, 0)).toMatchObject({ position: 'absolute', left: '0px', top: '0px', marginRight: '0px' })
+    expect(flowMargins(five)).toEqual(['8px', '8px', '0px', '0px']) // 剩余 4 人按 3+1 居中
+    five.handleGridTap(101)
+    expect(five.expanded).toBe(false)
+    expect(five.tileStyle(101, five.remoteFlowIndex(0))).toMatchObject({ position: 'relative', marginRight: '8px' })
+
+    // 群语音模式：自动切换 1:1 紧凑方卡，点击远端卡片透传事件但不展开空白主窗口
+    const audioGroup = createGroupVm({ mediaType: 'audio' })
+    audioGroup.remoteUids = [201, 202]
+    expect(audioGroup.normalizedAspectRatio).toBe(1)
+    expect(audioGroup.cardWidth).toBe(171)
+    expect(audioGroup.cardHeight).toBe(171)
+    audioGroup.handleGridTap(201)
+    expect(audioGroup.expanded).toBe(false)
+    expect(audioGroup.$emit).toHaveBeenCalledWith('remote-user-click', { uid: 201 })
+  })
+
+  it('keeps 1v1 ringing cover steady across async appId, aligns preview/small window, and tracks avatars & mute indicators', () => {
+    const mockUni = {
+      getSystemInfoSync: () => ({ windowWidth: 375, windowHeight: 812, safeAreaInsets: { top: 47, bottom: 34 } })
+    }
+    const stageWithUni = loadOptions('../../components/em-call-stage/em-call-stage.nvue', { uni: mockUni })
+
+    // 1) 单聊被叫振铃：appId 异步就绪前后始终维持同一套 incoming-cover，不闪切第二套呼叫页；接听入房后收起
+    const incomingStage = instance(stageWithUni, {
+      view: { ...defaultView(), callDirection: 'incoming', ringing: true, shouldJoin: false, appId: '', uid: 1 }
+    })
+    expect(incomingStage.mediaReady).toBe(false)
+    expect(incomingStage.showRingingCover).toBe(true)
+    expect(incomingStage.coverActionsStyle).toEqual({ paddingBottom: '56px', justifyContent: 'space-around' })
+    incomingStage.view = { ...incomingStage.view, appId: 'app_resolved' }
+    expect(incomingStage.mediaReady).toBe(true)
+    expect(incomingStage.showRingingCover).toBe(true)
+    incomingStage.view = { ...incomingStage.view, ringing: false, shouldJoin: true }
+    expect(incomingStage.showRingingCover).toBe(false)
+
+    // 2) 主叫等待右上角预览小窗 top 与接通后一对一右上角小窗 smallWindowY 完全对齐（safeAreaTop + 62）
+    const outgoingStage = instance(stageWithUni, {
+      view: { ...defaultView(), callDirection: 'outgoing', ringing: true, shouldJoin: false, uid: 0, remoteName: 'Alice' }
+    })
+    expect(outgoingStage.previewRemoteStyle.top).toBe('109px') // 47 + 62
+    expect(outgoingStage.coverActionsStyle).toEqual({ paddingBottom: '56px', justifyContent: 'center' })
+
+    const { vm: oneToOne, component: oneToOneOptions } = previewHarness(previewComponents[0], {
+      getSystemInfoSync: () => ({ windowWidth: 375, windowHeight: 812, safeAreaInsets: { top: 47, bottom: 34 } })
+    })
+    oneToOne.safeAreaTop = 47
+    oneToOne.safeAreaBottom = 34
+    oneToOne.windowWidth = 375
+    oneToOne.windowHeight = 812
+    oneToOne.remoteName = 'Alice'
+    oneToOne.remoteAvatar = 'https://example.com/alice.png'
+    expect(oneToOne.smallWindowY).toBe(109) // 47 + 56 + 6
+    expect(oneToOne.smallWindowX).toBe(259) // 375 - 100 - 16
+    expect(oneToOne.audioStageStyle).toEqual({ paddingBottom: '234px' }) // 34 + 200
+
+    // 3) 真实头像与失败后首字母回退，更新头像 URL 自动清除失败标记
+    expect(oneToOne.hasRemoteAvatar).toBe(true)
+    expect(oneToOne.remoteInitial).toBe('A')
+    oneToOne.callingAvatarFailed = true
+    expect(oneToOne.hasRemoteAvatar).toBe(false)
+    oneToOneOptions.watch.remoteAvatar.call(oneToOne)
+    expect(oneToOne.hasRemoteAvatar).toBe(true)
+
+    // 4) 小窗固定右上角不可拖动（点击仍可交换主/小窗），且小窗静音角标跟随当前小窗所属成员（本地/远端）
+    oneToOne.remoteUid = 888
+    oneToOne.audioMuted = true
+    oneToOne.remoteAudioMuted = false
+    expect(oneToOne.mainUid).toBe(888)
+    expect(oneToOne.smallUid).toBe(0)
+    expect(oneToOne.smallWindowAudioMuted).toBe(true)
+    oneToOne.onSmallWindowTouchStart({ touches: [{ identifier: 1, pageX: 280, pageY: 120 }] })
+    oneToOne.onSmallWindowTouchMove({ touches: [{ identifier: 1, pageX: 40, pageY: 400 }] })
+    oneToOne.onSmallWindowTouchEnd()
+    expect(oneToOne.smallWindowPosition).toBeNull()
+    expect(oneToOne.smallWindowX).toBe(259)
+    oneToOne.switchWindows()
+    expect(oneToOne.mainUid).toBe(0)
+    expect(oneToOne.smallUid).toBe(888)
+    expect(oneToOne.smallWindowAudioMuted).toBe(false)
+    oneToOne.remoteAudioMuted = true
+    expect(oneToOne.smallWindowAudioMuted).toBe(true)
+  })
+
+  it('compiles every .nvue and .uvue template without Vue compiler errors (including unique v-if/else keys)', () => {
+    const collectTemplates = (dirUrl: URL): URL[] => {
+      const results: URL[] = []
+      for (const entry of readdirSync(dirUrl, { withFileTypes: true })) {
+        const child = new URL(entry.name + (entry.isDirectory() ? '/' : ''), dirUrl)
+        if (entry.isDirectory()) {
+          results.push(...collectTemplates(child))
+        } else if (entry.name.endsWith('.nvue') || entry.name.endsWith('.uvue')) {
+          results.push(child)
+        }
+      }
+      return results
+    }
+
+    const templateFiles = [
+      ...collectTemplates(new URL('../../components/', import.meta.url)),
+      ...collectTemplates(new URL('../../skills/', import.meta.url)),
+      new URL('../../../../pages/call/call.nvue', import.meta.url),
+      new URL('../../../../../callkit-uniappX-app/pages/call/call.uvue', import.meta.url)
+    ]
+
+    expect(templateFiles.length).toBeGreaterThanOrEqual(16)
+    for (const fileUrl of templateFiles) {
+      const source = readFileSync(fileUrl, 'utf8')
+      const { descriptor, errors: parseErrors } = parseSfc(source, { filename: fileUrl.pathname })
+      expect(parseErrors, `SFC parse error in ${fileUrl.pathname}`).toEqual([])
+      expect(descriptor.template, `Missing <template> in ${fileUrl.pathname}`).not.toBeNull()
+      const compiled = compileTemplate({
+        id: fileUrl.pathname,
+        filename: fileUrl.pathname,
+        source: descriptor.template!.content
+      })
+      expect(
+        compiled.errors.map((err) => (typeof err === 'object' && err && 'message' in err ? err.message : String(err))),
+        `Template compile error in ${fileUrl.pathname}`
+      ).toEqual([])
+    }
   })
 })
