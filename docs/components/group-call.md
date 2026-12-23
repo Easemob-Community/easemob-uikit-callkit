@@ -4,6 +4,8 @@
 
 ## 使用方式
 
+以下示例沿用[快速开始](../guide/quickstart#初始化与登录-im)中的登录模块。
+
 组件放置在 `EasemobChatCallKitProvider` 内部，建议绑定当前活跃群组的 `:members` 列表以支持通话中继续邀请未入会成员：
 
 ```vue
@@ -15,6 +17,7 @@ import {
   InvitationNotification,
   type GroupMember,
 } from '@easemob-community/callkit-vue3-v5'
+import { chatClient } from './im/client'
 
 const activeGroupMembers = ref<GroupMember[]>([
   { userId: 'alice', nickname: 'Alice', avatarUrl: 'https://example.com/a.png' },
@@ -23,11 +26,8 @@ const activeGroupMembers = ref<GroupMember[]>([
 </script>
 
 <template>
-  <EasemobChatCallKitProvider :chat-client="chatClient">
-    <MainWorkspace />
+  <EasemobChatCallKitProvider v-if="chatClient" :chat-client="chatClient">
     <EasemobChatGroupCall
-      :group-id="activeGroupId"
-      :group-name="activeGroupName"
       :members="activeGroupMembers"
     />
     <InvitationNotification />
