@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+## 0.2.0 (2026-12-23)
+
+### SDK 5 V5
+- **`@easemob-community/callkit-vue3-v5@0.2.0`**：优化语音通话权限与媒体设备检测，语音场景跳过摄像头枚举并按需检测设备。
+- **AI 辅助接入**：内置 `callkit-vue3-v5-integration` Skill、接入示例与排障文档，新增 `callkit-v5-skill` 一键安装命令。
+- **发布范围**：`@easemob-community/callkit-core-v5` 无变更，继续使用 `0.1.0`。
+- **工程化**：V5 发布支持 `--only` / `--from`、已发布版本跳过和 latest 回读校验；改用 pnpm pack + npm publish tgz，不再改写源 manifest，真实发布由用户 TTY 完成浏览器 2FA。
+
+### 自动化验证
+- Core v5：153 项测试通过。
+- Vue3 v5：111 项测试通过。
+- UniApp App：205 项测试通过；关联包类型检查、构建与 npm dry-run 通过。
+- V5 发布编排：3 项 Node 回归测试通过。
+
 ## 0.1.0 (2026-12-03)
 
 ### SDK 5 V5 首次发布

@@ -260,23 +260,42 @@ pnpm add @easemob-community/callkit-vue3@latest
 
 `@easemob-community/callkit-core-v5` 与 `@easemob-community/callkit-vue3-v5` 使用独立版本线，不使用上述 SDK 4 Changesets / `scripts/publish.mjs` 流程。完整说明见 [RELEASING.md](../RELEASING.md#sdk-5-v5-包发布)。
 
+### 标准命令
+
 ```bash
 # 干净工作区先构建 Core dist，否则 Vue3 测试可能无法解析 Core 包入口
 pnpm run build:core:v5
 
-# 默认 dry-run：执行关联包测试、类型检查、构建、打包和 npm 包校验
-node scripts/publish-v5.mjs --dry-run
+# 全量 dry-run：关联包测试、类型检查、构建和 npm 包校验
+pnpm release:v5
 
-# 确认 npm 官方源认证
-npm whoami --registry=https://registry.npmjs.org
+# 单包 dry-run：只处理 Vue3 V5
+pnpm release:v5 --only vue3-v5
 
-# 正式按 Core v5 -> Vue3 v5 顺序发布
-npm_config_registry=https://registry.npmjs.org node scripts/publish-v5.mjs --publish
+# 真实发布必须在用户自己的终端运行，npm CLI 会启动浏览器 2FA
+pnpm release:v5:publish --only vue3-v5
 ```
 
-注意：
+包短名为 `core-v5`、`vue3-v5`。`--only` 支持逗号分隔多个包；`--from vue3-v5` 表示从指定包开始按 Core → Vue3 的拓扑顺序处理。
 
-- 默认 registry 为镜像源时，必须显式指定 npm 官方源。
+### 发布契约
+
+- 采用 **pnpm pack + npm publish tgz**：pnpm 在打包产物中把 `workspace:*` 改为真实版本，npm 负责浏览器 2FA；脚本不改写源 `package.json`，无需手动恢复依赖。
+- 所有 npm 调用显式使用 `https://registry.npmjs.org`，不受本机镜像源配置影响。
+- 发布前检查 `${name}@${version}`，已存在则跳过，可幂等重跑；不要重复上传同一版本。
+- 打包后读取 tgz 内 manifest，仍含 `workspace:` 就阻断发布。
+- 正式发布后自动回读 `<包>@latest`，最长等待 5 分钟；元数据未同步时先查 dist-tag，不要重发。
+- dry-run 可由 AI 执行；真实发布必须在用户 TTY 中执行，由用户完成浏览器 passkey 或 OTP 交互。
 - V5 发布脚本不会自动创建 tag 或推送远端。
-- 发布后通过 `npm view ... --registry=https://registry.npmjs.org` 验证两个版本及 Vue3 的 Core 依赖；元数据短暂 404 时等待同步，不重复发布同一版本。
-- 确认脚本已恢复 `workspace:*`、Git 工作区干净，再提交文档。两包同版时使用单个 `v<version>` tag，随后按需推送 `dev` 和 tag。
+- 临时 tgz 在系统临时目录中自动清理；需要保留到 `release/` 时单独执行 `pnpm build:pack:v5`。
+
+### 发布后检查
+
+```bash
+npm view @easemob-community/callkit-core-v5 version --registry=https://registry.npmjs.org
+npm view @easemob-community/callkit-vue3-v5 version --registry=https://registry.npmjs.org
+npm view @easemob-community/callkit-vue3-v5 dependencies.@easemob-community/callkit-core-v5 --registry=https://registry.npmjs.org
+node --test scripts/publish-v5.test.mjs
+```
+
+确认 Git 工作区没有发布脚本造成的 manifest 漂移，再提交版本与文档。两包同版时使用单个 `v<version>` tag，随后按需推送 `dev` 和 tag。

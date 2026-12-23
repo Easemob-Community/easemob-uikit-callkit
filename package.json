@@ -29,7 +29,8 @@
     "changeset": "changeset",
     "version-packages": "changeset version",
     "release": "node scripts/publish.mjs",
-    "release:v5": "node scripts/publish-v5.mjs"
+    "release:v5": "node scripts/publish-v5.mjs",
+    "release:v5:publish": "node scripts/publish-v5.mjs --publish"
   },
   "devDependencies": {
     "@changesets/cli": "^2.31.0",

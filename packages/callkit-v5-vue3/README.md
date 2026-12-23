@@ -24,7 +24,7 @@ pnpm add @easemob-community/callkit-vue3-v5 agora-rtc-sdk-ng
 
 ```bash
 pnpm pack            # 在 packages/callkit-v5-vue3 下执行
-pnpm add ./easemob-community-callkit-vue3-v5-0.1.0.tgz
+pnpm add ./easemob-community-callkit-vue3-v5-0.2.0.tgz
 ```
 
 ### AI 辅助接入（Agent Skill）
