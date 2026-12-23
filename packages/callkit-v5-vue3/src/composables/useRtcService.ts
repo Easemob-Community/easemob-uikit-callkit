@@ -3,6 +3,7 @@
  *
  * 单聊媒体开关必须经 core（单一事实源）；本 composable 只做代理与轨道读取。
  */
+import { CALL_TYPE } from '@easemob-community/callkit-core-v5'
 import { useCallKitCore } from './useCallKitCore'
 import { useSingleCallStore } from '../store/singleCall'
 import type { WebRtcService } from '../platform/rtc/WebRtcService'
@@ -71,7 +72,13 @@ export function useRtcService() {
     async getDevices(): Promise<{ cameras: MediaDeviceOption[]; microphones: MediaDeviceOption[] }> {
       const service = coreKit.getRtcService()
       if (!service) return { cameras: [], microphones: [] }
-      return service.getDevices()
+      // 设备选择器和公开 API 共用此入口，入房前也要按通话类型过滤。
+      const group = coreKit.groupSession.value
+      const single = coreKit.callState
+      const audioOnly = group
+        ? group.callType === 'audio'
+        : single.type === CALL_TYPE.AUDIO_1V1 || single.type === CALL_TYPE.AUDIO_MULTI
+      return audioOnly ? service.getDevices(false) : service.getDevices()
     },
 
     async playRemoteAudio(uid: string | number): Promise<void> {

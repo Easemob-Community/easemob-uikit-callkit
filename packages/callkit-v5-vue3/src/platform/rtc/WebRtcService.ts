@@ -1008,17 +1008,20 @@ export class WebRtcService {
   // 媒体输入监控
   // ──────────────────────────────
 
-  async checkMediaInputDevices(): Promise<{ hasCamera: boolean; hasMicrophone: boolean }> {
-    let hasCamera = false
+  async checkMediaInputDevices(): Promise<{ hasCamera: boolean | null; hasMicrophone: boolean }> {
+    // videoEnabled 默认是 true，只有实际创建了视频轨才需要检测摄像头。
+    let hasCamera: boolean | null = null
     let hasMicrophone = false
-    try {
-      const cameras = await AgoraRTC.getCameras()
-      hasCamera = cameras.length > 0
-    } catch (err) {
-      logger.debug('[WebRtcService] 枚举摄像头失败', err)
+    if (this.localVideoTrack && this.videoEnabled) {
+      try {
+        const cameras = await AgoraRTC.getCameras(true)
+        hasCamera = cameras.length > 0
+      } catch (err) {
+        logger.debug('[WebRtcService] 枚举摄像头失败', err)
+      }
     }
     try {
-      const microphones = await AgoraRTC.getMicrophones()
+      const microphones = await AgoraRTC.getMicrophones(true)
       hasMicrophone = microphones.length > 0
     } catch (err) {
       logger.debug('[WebRtcService] 枚举麦克风失败', err)
@@ -1027,21 +1030,23 @@ export class WebRtcService {
   }
 
   /** 枚举可切换的摄像头/麦克风（Web 真实支持的能力） */
-  async getDevices(): Promise<{ cameras: MediaDeviceOption[]; microphones: MediaDeviceOption[] }> {
+  async getDevices(includeCamera = !this.joined || !!this.localVideoTrack): Promise<{ cameras: MediaDeviceOption[]; microphones: MediaDeviceOption[] }> {
     let cameras: MediaDeviceOption[] = []
     let microphones: MediaDeviceOption[] = []
-    try {
-      const list = await AgoraRTC.getCameras()
-      cameras = (list || []).map((device: any) => ({
-        deviceId: String(device.deviceId || ''),
-        label: String(device.label || device.deviceId || ''),
-        kind: 'videoinput' as const,
-      }))
-    } catch (err) {
-      logger.warn('[WebRtcService] 获取摄像头列表失败', err)
+    if (includeCamera) {
+      try {
+        const list = await AgoraRTC.getCameras()
+        cameras = (list || []).map((device: any) => ({
+          deviceId: String(device.deviceId || ''),
+          label: String(device.label || device.deviceId || ''),
+          kind: 'videoinput' as const,
+        }))
+      } catch (err) {
+        logger.warn('[WebRtcService] 获取摄像头列表失败', err)
+      }
     }
     try {
-      const list = await AgoraRTC.getMicrophones()
+      const list = await AgoraRTC.getMicrophones(!includeCamera)
       microphones = (list || []).map((device: any) => ({
         deviceId: String(device.deviceId || ''),
         label: String(device.label || device.deviceId || ''),
@@ -1114,6 +1119,8 @@ export class WebRtcService {
     } else {
       this.videoInactiveCount = 0
       this.lastVideoFrameHash = -1
+      next.hasCamera = null
+      next.videoInputActive = null
     }
 
     if (this.hasMediaInputChanged(next)) {
