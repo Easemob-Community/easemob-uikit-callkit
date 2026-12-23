@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { CALL_STATUS, CALL_TYPE, type CallKitEvent } from '@easemob-community/callkit-core-v5'
+import { WebRtcService } from '../platform/rtc/WebRtcService'
+import { useMediaDevices } from './useMediaDevices'
 import { useCallKit } from './useCallKit'
 import { useCallKitCore } from './useCallKitCore'
 import { useChatClientStore } from '../store/chatClient'
@@ -7,10 +9,13 @@ import { useSingleCallStore } from '../store/singleCall'
 import { useGroupCallStore } from '../store/groupCall'
 import { useGlobalCallStore } from '../store/globalCall'
 
+vi.mock('agora-rtc-sdk-ng', () => ({ default: {} }))
+
 function attachStub(opts: {
   singleState?: Record<string, any> | null
   groupSession?: Record<string, any> | null
   groupParticipants?: any[]
+  rtcService?: WebRtcService
 }): (event: Record<string, any>) => void {
   let handler: ((event: CallKitEvent) => void) | null = null
   const core = {
@@ -27,7 +32,7 @@ function attachStub(opts: {
     toggleVideo: vi.fn(),
     hangup: vi.fn(async () => undefined),
   }
-  useCallKitCore().attach({ core, imAdapter: {}, updateClient: vi.fn(), dispose: vi.fn() } as any)
+  useCallKitCore().attach({ core, imAdapter: {}, updateClient: vi.fn(), dispose: vi.fn() } as any, opts.rtcService)
   return (event: Record<string, any>) => handler?.(event as CallKitEvent)
 }
 
@@ -126,6 +131,18 @@ describe('useCallKit.getState', () => {
 })
 
 describe('useCallKit 设备 API', () => {
+  it.each([
+    { singleState: { callId: 'voice', status: CALL_STATUS.IN_CALL, type: CALL_TYPE.AUDIO_1V1 } },
+    { groupSession: { sessionId: 'group', groupId: 'g', callType: 'audio', status: 'inCall' } },
+  ])('语音通话入房前，公开 API 和设备选择器都只获取麦克风 %o', async (state) => {
+    const rtcService = new WebRtcService({ appId: 'test-app' })
+    const devices = vi.spyOn(rtcService, 'getDevices').mockResolvedValue({ cameras: [], microphones: [] })
+    attachStub({ ...state, rtcService })
+    await useCallKit().getDevices()
+    await useMediaDevices().refresh()
+    expect(devices.mock.calls).toEqual([[false], [false]])
+  })
+
   it('getDevices/switchCamera/switchMicrophone 透传到 RTC 服务', async () => {
     const rtcService = {
       getDevices: vi.fn(async () => ({

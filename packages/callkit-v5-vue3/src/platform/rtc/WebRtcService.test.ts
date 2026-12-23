@@ -277,6 +277,39 @@ describe('WebRtcService 发布时序', () => {
     await service.leaveChannel()
   })
 
+  it('语音入房、周期检测和设备刷新均跳过摄像头，开启视频后才检测', async () => {
+    vi.useFakeTimers()
+    vi.stubGlobal('MediaStream', class {})
+    createClientMock.mockReturnValue(createJoinedClient())
+    vi.mocked(AgoraRTC.getCameras).mockClear()
+    vi.mocked(AgoraRTC.getMicrophones).mockClear()
+    const service = new WebRtcService({ appId: 'test-app' })
+    const status = vi.fn()
+    service.subscribeMediaInputStatus(status)
+    try {
+      await service.joinChannel({ channel: 'voice', token: 'token', uid: 123 })
+      await vi.advanceTimersByTimeAsync(5000)
+      expect(AgoraRTC.getMicrophones).toHaveBeenCalledTimes(2)
+      expect(status).toHaveBeenLastCalledWith(expect.objectContaining({ hasCamera: null }))
+      await expect(service.getDevices()).resolves.toMatchObject({ cameras: [] })
+      expect(AgoraRTC.getMicrophones).toHaveBeenLastCalledWith(true)
+      expect(AgoraRTC.getCameras).not.toHaveBeenCalled()
+
+      vi.mocked(AgoraRTC.createCameraVideoTrack).mockResolvedValueOnce(createFakeCameraTrack('cam').track as never)
+      await service.setVideoEnabled(true)
+      await vi.advanceTimersByTimeAsync(5000)
+      expect(AgoraRTC.getCameras).toHaveBeenCalledWith(true)
+      await service.setVideoEnabled(false)
+      await vi.advanceTimersByTimeAsync(5000)
+      expect(AgoraRTC.getCameras).toHaveBeenCalledTimes(1)
+      expect(status).toHaveBeenLastCalledWith(expect.objectContaining({ hasCamera: null }))
+    } finally {
+      vi.useRealTimers()
+      vi.unstubAllGlobals()
+      await service.leaveChannel()
+    }
+  })
+
   it('getDevices 返回规范化后的摄像头/麦克风列表', async () => {
     ;(AgoraRTC as any).getCameras.mockResolvedValueOnce([
       { deviceId: 'cam-1', label: 'FaceTime 摄像头' },
