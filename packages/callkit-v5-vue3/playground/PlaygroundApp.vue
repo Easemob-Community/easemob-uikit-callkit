@@ -14,6 +14,12 @@
       </div>
     </header>
 
+    <div class="row toolbar">
+      <button @click="manageLogs('export')">导出日志</button>
+      <button @click="manageLogs('clear')">清空日志</button>
+      <span class="hint" role="status">{{ logStatus }}</span>
+    </div>
+
     <section v-if="!client" class="card login">
       <div class="field">
         <label for="appKey">AppKey</label>
@@ -66,6 +72,8 @@ import {
   EasemobChatCallKitProvider,
   EasemobChatSingleCall,
   InvitationNotification,
+  callKitLogs,
+  logger,
   VERSION as VUE3_VERSION,
   type SDK5ChatClient,
 } from '../src/index'
@@ -77,6 +85,28 @@ const STORAGE_KEY = 'callkit-v5-playground'
 const mode = import.meta.env.MODE === 'dist' ? 'dist' : 'source'
 const vue3Version = VUE3_VERSION
 const coreVersion = CORE_VERSION
+
+callKitLogs.setEnabled(true)
+logger.info('[Playground] 启动', { vue3: vue3Version, core: coreVersion })
+const logStatus = ref('本地记录最近 3000 条，可能包含用户 ID')
+
+async function manageLogs(action: 'export' | 'clear') {
+  try {
+    if (action === 'clear') {
+      if (!window.confirm('清空此站点所有账号的 CallKit V5 日志？')) return
+      await callKitLogs.clear()
+      logStatus.value = '日志已清空'
+      return
+    }
+    if (!(await callKitLogs.download())) {
+      logStatus.value = '暂无日志'
+      return
+    }
+    logStatus.value = '已请求下载，请在分享前检查日志内容'
+  } catch {
+    logStatus.value = '操作失败，请检查浏览器是否允许使用 IndexedDB'
+  }
+}
 
 function loadConfig() {
   try {
