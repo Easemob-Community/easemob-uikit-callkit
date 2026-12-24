@@ -7,7 +7,7 @@
 		"typecheck": "tsc --noEmit"
 	},
 	"dependencies": {
-		"@easemob-community/callkit-core-v5": "^0.1.0",
+		"@easemob-community/callkit-core-v5": "^0.2.0",
 		"easemob-websdk": "^5.0.0"
 	}
 }

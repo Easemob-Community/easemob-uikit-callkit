@@ -1862,15 +1862,44 @@ describe('CallKitCore', () => {
   })
 
   describe('M-9 RTCUId 缺失', () => {
-    it('getRTCToken 未返回 RTCUId → 不发 shouldJoinRtc，上报 rtcUidMissing', async () => {
-      const client = createMockIMClient({
-        getRTCToken: vi.fn().mockResolvedValue({ data: { RTCToken: 'token', appId: 'app' } }),
-      })
-      const events: CallKitEvent[] = []
-      const core = new CallKitCore({ imClient: client, onEvent: (e) => events.push(e) })
+    it.each(['single', 'group'])('%s 凭证异常时不发送邀请，释放外呼锁', async kind => {
+      const { core, client, events } = createCore()
+      const invite = () => kind === 'single'
+        ? core.inviteCall({ calleeUserId: 'user_b', callType: CALL_TYPE.VIDEO_1V1 })
+        : core.inviteGroupCall({ groupId: 'g', participantIds: ['user_b'], callType: CALL_TYPE.VIDEO_MULTI })
+      for (const data of [{ RTCToken: ' ', RTCUId: 123 }, { RTCToken: 'ok' }, { RTCToken: 'ok', RTCUId: -1 },
+        { RTCToken: 'ok', RTCUId: 1, expireIn: 0 }]) {
+        vi.mocked(client.getRTCToken).mockResolvedValueOnce({ data } as any)
+        await expect(invite()).rejects.toThrow()
+        expect(core.isIdle()).toBe(true)
+      }
+      vi.mocked(client.getRTCToken).mockRejectedValueOnce(new Error('network'))
+      await expect(invite()).rejects.toThrow('network')
+      expect(client.send).not.toHaveBeenCalled()
+      expect(events.filter(e => e.type === 'callError' && e.payload.callId)).toHaveLength(5)
+      await invite()
+      expect(client.send).toHaveBeenCalledTimes(1)
+      await core.destroy()
+    })
 
+    it('结束信令失败携带 callId，仍完成本地结束', async () => {
+      const { core, client, events } = createCore()
+      await core.inviteCall({ calleeUserId: 'user_b', callType: CALL_TYPE.VIDEO_1V1 })
+      const callId = core.getCurrentCallId()
+      vi.mocked(client.send).mockRejectedValueOnce(new Error('offline'))
+      await core.hangup()
+      expect(core.isIdle()).toBe(true)
+      expect(events).toContainEqual(expect.objectContaining({
+        type: 'callError', payload: expect.objectContaining({ type: 'hangupSendFailed', callId })
+      }))
+      await core.destroy()
+    })
+
+    it('入房前凭证意外丢失，回收状态并阻止后续媒体事件', async () => {
+      const { core, client, events } = createCore()
       await core.inviteCall({ calleeUserId: 'user_b', callType: CALL_TYPE.VIDEO_1V1 })
       const state = core.getSingleCallState()
+      core['rtcCredentials'].clear()
       await getHandlerMap(client).onCmdMessage({
         action: 'rtcCall',
         from: 'user_b',
@@ -1887,6 +1916,9 @@ describe('CallKitCore', () => {
       expect(events.filter((e) => e.type === 'shouldJoinRtc')).toHaveLength(0)
       const err = events.find((e) => e.type === 'callError') as any
       expect(err.payload.type).toBe('rtcUidMissing')
+      expect(sentMessages(client).some(m => m.ext.action === 'leaveCall')).toBe(true)
+      expect(core.isIdle()).toBe(true)
+      expect(events.some(e => e.type === 'shouldPublishTracks')).toBe(false)
     })
   })
 
@@ -1925,6 +1957,31 @@ describe('CallKitCore', () => {
       },
     })
 
+    it.each(['accept', 'refuse'] as const)('%s 发送失败不启动确认计时器', async result => {
+      const { core, client, events } = createCore(undefined, 30000)
+      const callId = 'retry'
+      await getHandlerMap(client).onTextMessage(buildSingleInvite(callId))
+      const original = core['inviteTimer']
+      vi.mocked(client.send).mockRejectedValueOnce(new Error('offline'))
+      await core.answerCall({ callId, result })
+      expect(events.some(e => e.type === 'callError' && e.payload.type === 'answerSendFailed')).toBe(true)
+      expect(core['confirmCalleeTimer']).toBeNull()
+      if (result === 'accept') {
+        expect(core['inviteTimer']).toBe(original)
+        vi.advanceTimersByTime(11000)
+        expect(core.canAccept()).toBe(true)
+        await Promise.all([core.answerCall({ callId, result }), core.answerCall({ callId, result })])
+        const timer = core['confirmCalleeTimer']
+        expect(timer).toBeTruthy()
+        await core.answerCall({ callId, result })
+        expect(core['confirmCalleeTimer']).toBe(timer)
+        expect(sentMessages(client).filter(m => m.ext.action === 'answerCall')).toHaveLength(2)
+        vi.advanceTimersByTime(10000)
+      }
+      expect(core.isIdle()).toBe(true)
+      await core.destroy()
+    })
+
     it('单聊 invite → incomingCall 带 token / appId / uid', async () => {
       const { client, events } = createCore()
 
@@ -1950,7 +2007,7 @@ describe('CallKitCore', () => {
       expect(incoming.payload.groupId).toBe('group_001')
     })
 
-    it('上一通 uid 不残留：本次服务端未返回 RTCUId → uid 为 undefined', async () => {
+    it('上一通 uid 不残留：本次服务端未返回 RTCUId → 拒绝来电', async () => {
       const getRTCToken = vi
         .fn()
         .mockResolvedValueOnce({ data: { RTCToken: 'token_1', appId: 'app_1', RTCUId: 123 } })
@@ -1968,12 +2025,11 @@ describe('CallKitCore', () => {
       events.length = 0
       await getHandlerMap(client).onTextMessage(buildSingleInvite('call_s2'))
 
-      const incoming = events.find((e) => e.type === 'incomingCall') as any
-      expect(incoming).toBeDefined()
-      expect(incoming.payload.token).toBe('token_2')
-      expect(incoming.payload.appId).toBe('app_2')
-      // 关键：不能沿用第一通的 123
-      expect(incoming.payload.uid).toBeUndefined()
+      expect(events.some(e => e.type === 'incomingCall')).toBe(false)
+      expect(events).toContainEqual(expect.objectContaining({
+        type: 'callError', payload: expect.objectContaining({ type: 'rtcUidMissing', callId: 'call_s2' })
+      }))
+      expect(core.isIdle()).toBe(true)
     })
   })
 
@@ -2089,8 +2145,11 @@ describe('CallKitCore', () => {
       expect(client.getRTCToken).toHaveBeenCalledTimes(1)
       expect(core['pendingIncomingInvites'].size).toBe(0)
       expect(events.filter((e) => e.type === 'callError')).toHaveLength(1)
-      expect(events.filter((e) => e.type === 'incomingCall')).toHaveLength(1)
-      await core.hangup()
+      expect(events.filter((e) => e.type === 'incomingCall')).toHaveLength(0)
+      expect(core.isIdle()).toBe(true)
+      expect(sentMessages(client).map(m => m.ext)).toEqual([
+        expect.objectContaining({ action: 'answerCall', result: 'refuse', callId: 'call_retry' })
+      ])
       await handlers.onTextMessage(invite)
       expect(client.getRTCToken).toHaveBeenCalledTimes(2)
       expect(core.getSingleCallState().token).toBe('retry_token')

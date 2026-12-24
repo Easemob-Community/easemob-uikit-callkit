@@ -1,9 +1,10 @@
 /**
  * CallKit Vue3 V5 日志器
  *
- * 轻量实现：仅做等级过滤 + 统一前缀，不引入 IndexedDB 等额外依赖。
+ * 控制台与可选的 IndexedDB 日志共用等级过滤。
  * 生产环境默认 INFO，debug 配置开启后为 DEBUG。
  */
+import { recordLog } from './logStorage'
 import type { Logger as CoreLogger } from '@easemob-community/callkit-core-v5'
 
 export enum LogLevel {
@@ -47,23 +48,33 @@ export class CallKitLogger implements CoreLogger {
   }
 
   error(message: string, ...args: any[]): void {
-    if (this.level <= LogLevel.ERROR) console.error(`${PREFIX} ${message}`, ...args)
+    if (this.level > LogLevel.ERROR) return
+    console.error(`${PREFIX} ${message}`, ...args)
+    recordLog('ERROR', message, args)
   }
 
   warn(message: string, ...args: any[]): void {
-    if (this.level <= LogLevel.WARN) console.warn(`${PREFIX} ${message}`, ...args)
+    if (this.level > LogLevel.WARN) return
+    console.warn(`${PREFIX} ${message}`, ...args)
+    recordLog('WARN', message, args)
   }
 
   info(message: string, ...args: any[]): void {
-    if (this.level <= LogLevel.INFO) console.info(`${PREFIX} ${message}`, ...args)
+    if (this.level > LogLevel.INFO) return
+    console.info(`${PREFIX} ${message}`, ...args)
+    recordLog('INFO', message, args)
   }
 
   debug(message: string, ...args: any[]): void {
-    if (this.level <= LogLevel.DEBUG) console.log(`${PREFIX} ${message}`, ...args)
+    if (this.level > LogLevel.DEBUG) return
+    console.log(`${PREFIX} ${message}`, ...args)
+    recordLog('DEBUG', message, args)
   }
 
   verbose(message: string, ...args: any[]): void {
-    if (this.level <= LogLevel.VERBOSE) console.log(`${PREFIX} ${message}`, ...args)
+    if (this.level > LogLevel.VERBOSE) return
+    console.log(`${PREFIX} ${message}`, ...args)
+    recordLog('VERBOSE', message, args)
   }
 
   signal(direction: 'send' | 'recv', action: string, meta?: Record<string, any>): void {

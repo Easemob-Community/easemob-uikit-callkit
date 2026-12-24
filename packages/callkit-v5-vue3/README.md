@@ -24,7 +24,7 @@ pnpm add @easemob-community/callkit-vue3-v5 agora-rtc-sdk-ng
 
 ```bash
 pnpm pack            # 在 packages/callkit-v5-vue3 下执行
-pnpm add ./easemob-community-callkit-vue3-v5-0.2.0.tgz
+pnpm add ./easemob-community-callkit-vue3-v5-0.3.1.tgz
 ```
 
 ### AI 辅助接入（Agent Skill）
@@ -200,6 +200,30 @@ pnpm build      # 构建 dist 与声明文件
 `playground/` 提供双账号登录、单聊/群聊信令面板与真实 RTC 通话入口。
 
 ---
+
+## 本地诊断日志
+
+Playground 默认开启记录。复现问题后，在同一浏览器、同一站点点击「导出日志」下载 .log 文件，退出登录或刷新后仍可导出。排查完成后可点击「清空日志」。
+
+业务项目默认关闭持久化。在挂载 Provider 前开启，导出和清空可绑定到业务按钮。
+
+```ts
+import { callKitLogs } from '@easemob-community/callkit-vue3-v5'
+
+callKitLogs.setEnabled(true)
+
+async function downloadLogs() {
+  try {
+    if (!(await callKitLogs.download())) console.info('暂无日志')
+  } catch (error) {
+    console.warn('无法导出本地日志', error)
+  }
+}
+```
+
+- `await callKitLogs.exportText()` 返回按写入顺序排列的文本，时间为 UTC。`setEnabled(false)` 停止新增记录，`await callKitLogs.clear()` 删除同源所有账号的历史记录。
+- 记录经 CallKit 日志器输出的内容，默认 INFO 及以上。排查信令收发时可在复现前给 Provider 设置 `:init-config="{ debug: true }"`，调试模式也会增加控制台输出。直接使用 `createCallKitV5` 时需传入包导出的 `logger` 以收集 core 日志。
+- IndexedDB 保留最近 3000 条，不自动上传。写入失败会暂停本地记录，控制台仍可用。日志仅保留选定的对象字段，并遮盖常见凭据格式。自由文本、用户 ID 和通话 ID 仍可能包含敏感信息，分享前请检查。
 
 ## 已知限制
 

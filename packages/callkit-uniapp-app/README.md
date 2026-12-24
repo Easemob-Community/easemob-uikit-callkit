@@ -47,7 +47,7 @@
 
 传统验证工程当前使用：
 
-- `em-callkit-app` 1.0.5。
+- `em-callkit-app` 1.0.7。
 - `em-agora-rtc-uts` 1.1.1。
 - `easemob-websdk` 5.x。
 - `@easemob-community/callkit-core-v5` 0.1.x。
@@ -55,7 +55,7 @@
 宿主业务工程需要在根目录安装两个 npm 依赖（HBuilderX 只自动安装 uni_modules 依赖，不会安装 npm 包）：
 
 ```bash
-npm install "easemob-websdk@^5" "@easemob-community/callkit-core-v5@^0.1.0"
+npm install "easemob-websdk@^5" "@easemob-community/callkit-core-v5@^0.2.0"
 ```
 
 `uni_modules.dependencies` 只处理 uni_modules 插件。标准 HBuilderX 基座不包含 Agora 原生模块，必须制作自定义基座或正式安装包。

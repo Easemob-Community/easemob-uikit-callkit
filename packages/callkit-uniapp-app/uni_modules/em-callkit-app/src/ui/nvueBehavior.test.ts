@@ -92,7 +92,7 @@ function stageHarness() {
 
 function mediaCore() {
   const state = { audioEnabled: true, videoEnabled: true }
-  const raw = { getSingleCallState: () => ({ ...state }),
+  const raw = { onEvent: () => () => {}, getSingleCallState: () => ({ ...state }),
     toggleAudio: vi.fn(() => { state.audioEnabled = !state.audioEnabled }),
     toggleVideo: vi.fn(() => { state.videoEnabled = !state.videoEnabled }),
     reportRtcEvent: vi.fn(), getCurrentCallId: () => 'call', canAccept: () => false,
@@ -290,6 +290,27 @@ describe('executable nvue media queues', () => {
       stage.beforeDestroy.call(vm)
       stage.beforeUnmount.call(vm)
     }
+  })
+
+  it('accept reset permits another attempt without remounting', () => {
+    const { vm } = stageHarness()
+    vm.accept()
+    vm.accept()
+    stage.watch['view.acceptResetId'].call(vm, 1)
+    vm.accept()
+    expect(vm.$emit.mock.calls.filter(([type]: string[]) => type === 'accept')).toHaveLength(2)
+  })
+
+  it.each(['permission', 'auth', 'network', 'cancelled'])('join rejection: %s', async category => {
+    const { vm, target } = stageHarness()
+    vm.view.callId = 'current'
+    const error = { category }
+    target.join.mockRejectedValueOnce(error)
+    vm.joinCall()
+    await flush()
+    if (category === 'cancelled') expect(vm.$emit).not.toHaveBeenCalled()
+    else expect(vm.$emit).toHaveBeenCalledWith('join-failed', { callId: 'current', category, error })
+    expect(vm.joined).toBe(false)
   })
 
   it('invalidates a scheduled join and a rejected old join on teardown/rebuild', async () => {
@@ -803,4 +824,43 @@ describe('uni-app x uvue & composable UTS contract guards', () => {
       ).toEqual([])
     }
   })
+})
+
+it('App X 舞台接听失败恢复，入房失败携带 callId，取消时不误报', async () => {
+  const ts = await import('typescript')
+  const vue = await import('vue')
+  const path = new URL('../../components/em-call-stage/em-call-stage.uvue', import.meta.url)
+  const script = readFileSync(path, 'utf8').split('<script setup lang="ts">')[1].split('</script>')[0]
+    .replace(/^\s*import .*$/gm, '')
+  const js = ts.transpileModule(script, { compilerOptions: { target: ts.ScriptTarget.ES2020 } }).outputText
+  const emit = vi.fn()
+  const view = vue.reactive({ ...defaultView(), callId: 'app-x', acceptResetId: 0 })
+  const exposed = vi.fn()
+  const scope = vue.effectScope()
+  const ui = scope.run(() => runInNewContext(js + '\n;({ accept, call, joinCall })', {
+    ref: vue.ref, watch: vue.watch, computed: vue.computed, nextTick: vue.nextTick,
+    onMounted: vi.fn(), onUpdated: vi.fn(), onBeforeUnmount: vi.fn(),
+    defineExpose: exposed, defineProps: () => ({ view }), withDefaults: (props: unknown) => props,
+    defineEmits: () => emit, incomingRingtone: '', outgoingRingtone: '', setTimeout, clearTimeout, console
+  }, { filename: path.pathname }))
+  try {
+    ui.accept()
+    ui.accept()
+    view.acceptResetId++
+    await vue.nextTick()
+    ui.accept()
+    expect(emit.mock.calls.filter(([name]) => name === 'accept')).toHaveLength(2)
+    expect(exposed).toHaveBeenCalledWith({ resetAccepting: expect.any(Function) })
+    const error = { category: 'auth', code: 109 }
+    ui.call.value = { join: vi.fn().mockRejectedValueOnce(error).mockRejectedValueOnce({ category: 'cancelled' }) }
+    ui.joinCall()
+    await flush()
+    ui.joinCall()
+    await flush()
+    expect(emit.mock.calls.filter(([name]) => name === 'join-failed')).toEqual([
+      ['join-failed', { callId: 'app-x', category: 'auth', error }]
+    ])
+  } finally {
+    scope.stop()
+  }
 })

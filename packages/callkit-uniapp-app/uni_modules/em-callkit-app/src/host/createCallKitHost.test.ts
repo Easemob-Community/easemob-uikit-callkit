@@ -58,6 +58,7 @@ function createFakeCallkit(callUi: ReturnType<typeof createFakeCallUi>) {
   return {
     callUi,
     core: {
+      onEvent: vi.fn(() => () => {}),
       inviteCall: vi.fn(async () => undefined),
       inviteGroupCall: vi.fn(async () => undefined),
       answerCall: vi.fn(async () => undefined),
