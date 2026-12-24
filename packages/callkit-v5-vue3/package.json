@@ -1,6 +1,6 @@
 {
   "name": "@easemob-community/callkit-vue3-v5",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "Easemob CallKit for Vue 3 on IM SDK 5 (Web) — signaling, RTC adapter and call components",
   "type": "module",
   "main": "./dist/index.js",
