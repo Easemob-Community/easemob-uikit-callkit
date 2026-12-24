@@ -1,6 +1,6 @@
 {
   "name": "@easemob-community/callkit-core-v5",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Framework-agnostic call signaling core for Easemob IM SDK 5",
   "type": "module",
   "main": "./dist/index.cjs",

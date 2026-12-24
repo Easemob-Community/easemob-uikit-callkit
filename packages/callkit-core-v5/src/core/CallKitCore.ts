@@ -49,6 +49,7 @@ export class CallKitCore {
   private imListener: IMListener
   private destroyed = false
   private inviteTimer: ReturnType<typeof setTimeout> | null = null
+  private acceptingCallId?: string
   // 被叫 accept 后等待主叫 confirmCallee 的超时定时器（confirmCallee 永不到达时回收状态机）
   private confirmCalleeTimer: ReturnType<typeof setTimeout> | null = null
   // 群聊成员邀请超时定时器：`${callId}:${userId}` → timer。
@@ -199,7 +200,8 @@ export class CallKitCore {
       const callId = generateRandomChannel(16)
       const channel = generateRandomChannel(12)
       const epoch = this.imClientEpoch
-      const rtc = await this.fetchRtcToken(channel, epoch)
+      const rtc = await this.fetchRtcToken(channel, callId, epoch)
+      if (!rtc) return
 
       // token 等待期间可能已销毁、切换账号，或另一通 incoming/outgoing 已占用状态机。
       if (this.destroyed || epoch !== this.imClientEpoch) return
@@ -300,8 +302,11 @@ export class CallKitCore {
       userInfo: calleeUserInfo,
     })
 
-    // 发送失败不阻断本地状态流转（accept 有 confirmCallee 超时兜底、refuse 必须完成本地清理），
-    // 但需上报，避免"已拒绝但对方未知"的静默分叉
+    // 在途或已发送的接听不重发，不延长已有确认期限。
+    if (result === 'accept') {
+      if (this.acceptingCallId === state.callId || this.confirmCalleeTimer || state.status === CALL_STATUS.IN_CALL) return
+      this.acceptingCallId = state.callId
+    }
     try {
       await this.signalSender.sendCmdMessage(
         state.callerUserId,
@@ -313,6 +318,10 @@ export class CallKitCore {
       if (this.isCurrentCall(state.callId)) {
         this.emitError('answerSendFailed', sendError, { callId: state.callId, result })
       }
+      // 首次接听失败保留原来电期限，拒接失败仍须清理本地状态。
+      if (result === 'accept') return
+    } finally {
+      if (result === 'accept' && this.acceptingCallId === state.callId) this.acceptingCallId = undefined
     }
 
     // answer 发送期间可能已 destroy、被远端取消，或 confirmCallee 已先到。
@@ -361,81 +370,9 @@ export class CallKitCore {
 
     // 显式清理 confirmCallee 等待定时器（L8：不依赖"新通话入口连带清理"的隐式路径）
     this.clearConfirmCalleeTimeout()
-
-    // 根据状态决定发送 cancelCall 还是 leaveCall
-    const isGroupCall =
-      state.type === CALL_TYPE.VIDEO_MULTI || state.type === CALL_TYPE.AUDIO_MULTI
-
-    if (currentStatus === CALL_STATUS.INVITING || currentStatus === CALL_STATUS.ALERTING) {
-      this.clearInviteTimeout()
-      // 发送 cancelCall
-      const ext = MessageBuilder.buildCmdExt({
-        action: 'cancelCall',
-        callId: state.callId,
-        callerDevId: state.callerDevId,
-      })
-
-      if (isGroupCall) {
-        // 群聊：发送到群 groupId，携带 receiverList 定向给被邀请成员（与旧版 CallService 对齐）
-        const groupSnapshot = this.groupCallSession.getSnapshot()
-        const groupId = groupSnapshot?.groupId || state.calleeUserId
-        const allParticipants = this.groupCallSession.getAllParticipants()
-        const receiverList = allParticipants
-          .filter((p) => p.userId !== this.userId && p.state === 'invited')
-          .map((p) => p.userId)
-        this.logger.warn(
-          '[CallKitCore] 群聊取消: participants=',
-          allParticipants.map((p) => ({ userId: p.userId, state: p.state })),
-          '| receiverList=',
-          receiverList
-        )
-        if (groupId && receiverList.length > 0) {
-          this.logger.warn('[CallKitCore] 群聊取消: 发送 cancelCall 到', groupId, 'receiverList:', receiverList)
-          await this.signalSender
-            .sendCmdMessage(groupId, 'groupChat', ext, { receiverList })
-            .catch((err) => {
-              this.logger.error('[CallKitCore] 群聊取消: 发送 cancelCall 失败', err)
-            })
-        } else {
-          this.logger.warn('[CallKitCore] 群聊取消: 无接收者，跳过发送 cancelCall')
-        }
-      } else {
-        // 单聊
-        const targetId = state.callerUserId === this.userId ? state.calleeUserId : state.callerUserId
-        await this.signalSender.sendCmdMessage(targetId, 'singleChat', ext).catch((err) => {
-          this.logger.error('[CallKitCore] 发送 cancelCall 失败（单聊）', { targetId, callId: state.callId, error: err })
-        })
-      }
-    } else if (currentStatus === CALL_STATUS.IN_CALL) {
-      this.clearInviteTimeout()
-      // 发送 leaveCall
-      const ext = MessageBuilder.buildCmdExt({
-        action: 'leaveCall',
-        callId: state.callId,
-      })
-
-      if (isGroupCall) {
-        // 群聊：发送到群 groupId，携带 receiverList 定向给通话中成员（与旧版 CallService 对齐）
-        const groupSnapshot = this.groupCallSession.getSnapshot()
-        const groupId = groupSnapshot?.groupId || state.calleeUserId
-        const receiverList = this.groupCallSession
-          .getAllParticipants()
-          .filter((p) => p.userId !== this.userId && p.state !== 'left')
-          .map((p) => p.userId)
-        if (groupId && receiverList.length > 0) {
-          await this.signalSender
-            .sendCmdMessage(groupId, 'groupChat', ext, { receiverList })
-            .catch((err) => {
-              this.logger.error('[CallKitCore] 发送 leaveCall 失败（群聊）', { groupId, callId: state.callId, error: err })
-            })
-        }
-      } else {
-        // 单聊
-        const targetId = state.callerUserId === this.userId ? state.calleeUserId : state.callerUserId
-        await this.signalSender.sendCmdMessage(targetId, 'singleChat', ext).catch((err) => {
-          this.logger.error('[CallKitCore] 发送 leaveCall 失败（单聊）', { targetId, callId: state.callId, error: err })
-        })
-      }
+    this.clearInviteTimeout()
+    if (currentStatus === CALL_STATUS.INVITING || currentStatus === CALL_STATUS.ALERTING || currentStatus === CALL_STATUS.IN_CALL) {
+      await this.sendEndSignal(state)
     }
 
     // 信令发送等待期间，原呼叫可能已结束且新呼叫已建立；旧 hangup 不得清理新状态。
@@ -448,8 +385,37 @@ export class CallKitCore {
       : HANGUP_REASON.HANGUP
 
     const hangupResult = this.singleCallState.hangup(reason)
-    this.clearInviteTimeout()
     this.processEvents(hangupResult.events, state)
+  }
+
+  private async sendEndSignal(state: SingleCallState): Promise<void> {
+    const action = state.status === CALL_STATUS.IN_CALL ? 'leaveCall' : 'cancelCall'
+    try {
+      const ext = MessageBuilder.buildCmdExt({
+        action,
+        callId: state.callId,
+        ...(action === 'cancelCall' ? { callerDevId: state.callerDevId } : {}),
+      })
+      const group = state.type === CALL_TYPE.VIDEO_MULTI || state.type === CALL_TYPE.AUDIO_MULTI
+      if (group) {
+        const groupId = this.groupCallSession.getSnapshot()?.groupId || state.calleeUserId
+        const receiverList = this.groupCallSession.getAllParticipants()
+          .filter(p => p.userId !== this.userId && (action === 'cancelCall' ? p.state === 'invited' : p.state !== 'left'))
+          .map(p => p.userId)
+        if (groupId && receiverList.length) {
+          await this.signalSender.sendCmdMessage(groupId, 'groupChat', ext, { receiverList })
+        }
+      } else {
+        const targetId = state.callerUserId === this.userId ? state.calleeUserId : state.callerUserId
+        await this.signalSender.sendCmdMessage(targetId, 'singleChat', ext)
+      }
+    } catch (err) {
+      if (this.isCurrentCall(state.callId)) {
+        this.emitError('hangupSendFailed', err, { callId: state.callId, action })
+      } else {
+        this.logger.warn('[CallKitCore] 已结束通话的通知发送失败', { callId: state.callId, action, err })
+      }
+    }
   }
 
   // ───────────────────────────────────────────────
@@ -569,7 +535,8 @@ export class CallKitCore {
       const channel = generateRandomChannel(12)
       const callTypeStr = params.callType === CALL_TYPE.VIDEO_MULTI ? 'video' : 'audio'
       const epoch = this.imClientEpoch
-      const rtc = await this.fetchRtcToken(channel, epoch)
+      const rtc = await this.fetchRtcToken(channel, callId, epoch)
+      if (!rtc) return
 
       if (this.destroyed || epoch !== this.imClientEpoch) return
       if (!this.isIdle()) throw new Error('当前正在通话中，无法发起新通话')
@@ -721,32 +688,39 @@ export class CallKitCore {
    */
   private async fetchRtcToken(
     channel: string,
-    epoch = this.imClientEpoch
-  ): Promise<{ token: string; appId: string; uid: number }> {
+    callId: string,
+    epoch: number,
+    incoming?: { caller: string; callerDevId: string; pending: { aborted: boolean } }
+  ): Promise<{ token: string; appId: string; uid: number } | undefined> {
+    let failure = 'rtcTokenFetchFailed'
     const imClient = this.config.imClient
     try {
       const tokenRes: any = await imClient.getRTCToken(channel)
       const data: any = tokenRes?.data ?? tokenRes ?? {}
       const token: string = data.RTCToken ?? data.accessToken ?? tokenRes?.accessToken ?? ''
       const appId: string = data.appId ?? tokenRes?.appId ?? ''
-      const uid: number = Number(data.RTCUId ?? data.rtcUid ?? 0) || 0
-
-      if (!token) {
-        this.logger.warn('[CallKitCore] getRTCToken 返回 token 为空', { tokenRes })
-      } else {
-        this.logger.info('[CallKitCore] 获取 RTC token 成功', {
-          channel,
-          appId,
-          rtcUid: uid,
-          hasToken: true,
-        })
+      const rawUid = data.RTCUId ?? data.rtcUid
+      const uid = typeof rawUid === 'string' && /^\d+$/.test(rawUid) ? Number(rawUid) : rawUid
+      if (typeof token !== 'string' || !token.trim()) throw new Error('RTC Token 为空')
+      if (!Number.isInteger(uid) || uid <= 0 || uid > 0x7fffffff) {
+        failure = 'rtcUidMissing'
+        throw new Error('RTC UID 缺失或无效')
       }
-      return { token, appId, uid }
+      if (typeof data.expireIn === 'number' && data.expireIn <= 0) throw new Error('RTC Token 已过期')
+      if (this.config.requireRtcAppId && (typeof appId !== 'string' || !appId.trim())) {
+        throw new Error('RTC App ID 为空且未配置兜底值')
+      }
+      this.logger.info('[CallKitCore] 获取 RTC 凭证成功', { callId, channel, uid })
+      return { token: token.trim(), appId: typeof appId === 'string' ? appId.trim() : '', uid }
     } catch (err) {
-      if (epoch !== this.imClientEpoch || this.destroyed) return { token: '', appId: '', uid: 0 }
-      this.emitError('rtcTokenFetchFailed', err, { channel })
-      this.logger.warn('[CallKitCore] 获取 RTC token 失败，使用空 token', err)
-      return { token: '', appId: '', uid: 0 }
+      if (epoch !== this.imClientEpoch || this.destroyed) return
+      if (incoming) {
+        if (incoming.pending.aborted || this.isCallRecentlyCanceled(callId)) return
+        this.sendReject(incoming.caller, callId, incoming.callerDevId, 'refuse')
+      }
+      this.emitError(failure, err, { callId, channel })
+      if (!incoming) throw err
+      return
     }
   }
 
@@ -1039,7 +1013,7 @@ export class CallKitCore {
         return
       }
       this.logger.warn('[CallKitCore] ❌ 当前已在通话中，发送忙线拒绝 | currentStatus=', currentStatus)
-      this.sendBusyReject(msg.from as string, ext.callId as string, ext.callerDevId as string)
+      this.sendReject(msg.from as string, ext.callId as string, ext.callerDevId as string)
       return
     }
 
@@ -1096,7 +1070,7 @@ export class CallKitCore {
       }
       // 群聊 invite：异步获取 token 并初始化
       await this.handleGroupCallInvite(msg, normalizedExt).catch((err) => {
-        this.emitError('groupCallInviteHandlingFailed', err, { messageId: msg.id })
+        this.emitError('groupCallInviteHandlingFailed', err, { callId: ext.callId, messageId: msg.id })
         this.logger.error('[CallKitCore] 群聊 invite 处理失败', err)
       })
     } else {
@@ -1121,9 +1095,12 @@ export class CallKitCore {
     const pending = { aborted: false }
     this.pendingIncomingInvites.set(callId, pending)
 
-    let rtc: { token: string; appId: string; uid: number }
+    let rtc: { token: string; appId: string; uid: number } | undefined
     try {
-      rtc = await this.fetchRtcToken(channel, epoch)
+      rtc = await this.fetchRtcToken(channel, callId, epoch, {
+        caller: msg.from || callerUserId, callerDevId, pending,
+      })
+      if (!rtc) return
     } finally {
       if (this.pendingIncomingInvites.get(callId) === pending) {
         this.pendingIncomingInvites.delete(callId)
@@ -1160,7 +1137,7 @@ export class CallKitCore {
         '[CallKitCore] ⚠️ 群聊被叫方：singleCallState 不是 IDLE，回 busy 并放弃本次 invite | 当前状态=',
         currentState.status
       )
-      this.sendBusyReject(msg.from as string, callId, callerDevId)
+      this.sendReject(msg.from as string, callId, callerDevId)
       return
     }
 
@@ -1217,9 +1194,12 @@ export class CallKitCore {
     const pending = { aborted: false }
     this.pendingIncomingInvites.set(callId, pending)
 
-    let rtc: { token: string; appId: string; uid: number }
+    let rtc: { token: string; appId: string; uid: number } | undefined
     try {
-      rtc = await this.fetchRtcToken(channel, epoch)
+      rtc = await this.fetchRtcToken(channel, callId, epoch, {
+        caller: msg.from || callerUserId, callerDevId, pending,
+      })
+      if (!rtc) return
     } finally {
       if (this.pendingIncomingInvites.get(callId) === pending) {
         this.pendingIncomingInvites.delete(callId)
@@ -1242,7 +1222,7 @@ export class CallKitCore {
       // 同 callId 的重复请求不应对已建立的来电回 busy。
       if (currentState.callId === callId) return
       this.logger.warn('[CallKitCore] 获取 token 期间状态机已被其他呼叫占用，回 busy | callId=', callId)
-      this.sendBusyReject(msg.from as string, callId, callerDevId)
+      this.sendReject(msg.from as string, callId, callerDevId)
       return
     }
 
@@ -1288,23 +1268,23 @@ export class CallKitCore {
   }
 
   /**
-   * 发送忙线拒绝（answerCall result=busy），在线直投
+   * 忙线或凭证失败时在线直投拒绝，不占用本地状态机
    */
-  private sendBusyReject(to: string, callId: string, callerDevId: string): void {
+  private sendReject(to: string, callId: string, callerDevId: string, result: 'busy' | 'refuse' = 'busy'): void {
     if (this.destroyed) return
-    const busyExt = MessageBuilder.buildCmdExt({
+    const rejectExt = MessageBuilder.buildCmdExt({
       action: 'answerCall',
       callId,
       callerDevId,
       calleeDevId: this.deviceId,
-      result: 'busy',
+      result,
     })
     this.signalSender
-      .sendCmdMessage(to, 'singleChat', busyExt as any, {
+      .sendCmdMessage(to, 'singleChat', rejectExt as any, {
         deliverOnlineOnly: true,
       })
       .catch((e) => {
-        this.logger.warn('[CallKitCore] 忙线拒绝发送失败:', e)
+        this.logger.warn('[CallKitCore] 拒绝信令发送失败:', e)
       })
   }
 
@@ -1410,17 +1390,19 @@ export class CallKitCore {
 
   private processEvents(events: DomainEvent[], snapshot: SingleCallState): void {
     if (this.destroyed) return
+    // 在发送任何连接、计时或媒体事件之前终止整批，避免已连接但无法入房。
+    const join = events.find(event => event.type === 'SHOULD_JOIN_RTC')
+    if (join && !this.rtcCredentials.get(join.callId)?.uid) {
+      if (!this.isCurrentCall(join.callId)) return
+      const current = this.singleCallState.getState()
+      // 对端可能已收到 confirmCallee，尽力通知离场，本地回收不等待网络。
+      void this.sendEndSignal(current)
+      const ended = this.singleCallState.hangup(HANGUP_REASON.HANGUP)
+      this.processEvents(ended.events, current)
+      this.emitError('rtcUidMissing', new Error('缺少入房 RTC UID'), { callId: join.callId, channel: join.channel })
+      return
+    }
     events.forEach((event) => {
-      // RTCUId 缺失时拿不到 Agora 签发的数值 uid，回退字符串 userId 必然 join 失败。
-      if (event.type === 'SHOULD_JOIN_RTC' && !this.rtcCredentials.get(event.callId)?.uid) {
-        this.emitError(
-          'rtcUidMissing',
-          new Error('getRTCToken 未返回数值型 RTCUId，无法加入 RTC 频道'),
-          { callId: event.callId, channel: event.channel }
-        )
-        return
-      }
-
       if (event.type === 'GROUP_CALL_INIT') {
         this.scheduleGroupParticipantTimeouts(event.callId, event.invitedMembers)
       }
@@ -1477,6 +1459,7 @@ export class CallKitCore {
   private handleRtcEvent(event: CallKitEvent): void {
     const adapter = this.config.rtcAdapter
     if (!adapter) return
+    const callId = this.getCurrentCallId()
 
     switch (event.type) {
       case 'shouldJoinRtc': {
@@ -1496,7 +1479,7 @@ export class CallKitCore {
               })
               return
             }
-            this.emitError('rtcJoinChannelFailed', e, { channel: p.channel, uid: p.uid })
+            this.emitError('rtcJoinChannelFailed', e, { callId: p.callId, channel: p.channel, uid: p.uid })
             this.logger.error('[CallKitCore] rtcAdapter.joinChannel 失败:', e)
           })
         break
@@ -1508,7 +1491,7 @@ export class CallKitCore {
             this.logger.debug('[CallKitCore] rtcAdapter.leaveChannel 已取消（通话代际变化）')
             return
           }
-          this.emitError('rtcLeaveChannelFailed', e, { channel: event.payload.channel })
+          this.emitError('rtcLeaveChannelFailed', e, { callId: event.payload.callId, channel: event.payload.channel })
         })
         break
       }
@@ -1519,7 +1502,7 @@ export class CallKitCore {
           .publishLocalTracks(p.trackTypes)
           .catch((e) => {
             if (this.isRtcCancelled(e)) return
-            this.emitError('rtcPublishTracksFailed', e, { channel: p.channel, trackTypes: p.trackTypes })
+            this.emitError('rtcPublishTracksFailed', e, { callId: p.callId, channel: p.channel, trackTypes: p.trackTypes })
             this.logger.error('[CallKitCore] rtcAdapter.publishLocalTracks 失败:', e)
           })
         break
@@ -1530,8 +1513,8 @@ export class CallKitCore {
           .setAudioEnabled(event.payload.enabled)
           .catch((e) => {
             // 通话已结束时媒体开关失败无意义，回滚反而会给已结束的通话发事件
-            if (this.isRtcCancelled(e)) return
-            this.emitError('rtcSetAudioEnabledFailed', e, { enabled: event.payload.enabled })
+            if (this.isRtcCancelled(e) || this.getCurrentCallId() !== callId) return
+            this.emitError('rtcSetAudioEnabledFailed', e, { callId, enabled: event.payload.enabled })
             this.logger.error('[CallKitCore] rtcAdapter.setAudioEnabled 失败，回滚状态机:', e)
             this.rollbackLocalMedia('audio', !event.payload.enabled)
           })
@@ -1542,8 +1525,8 @@ export class CallKitCore {
         adapter
           .setVideoEnabled(event.payload.enabled)
           .catch((e) => {
-            if (this.isRtcCancelled(e)) return
-            this.emitError('rtcSetVideoEnabledFailed', e, { enabled: event.payload.enabled })
+            if (this.isRtcCancelled(e) || this.getCurrentCallId() !== callId) return
+            this.emitError('rtcSetVideoEnabledFailed', e, { callId, enabled: event.payload.enabled })
             this.logger.error('[CallKitCore] rtcAdapter.setVideoEnabled 失败，回滚状态机:', e)
             this.rollbackLocalMedia('video', !event.payload.enabled)
           })
