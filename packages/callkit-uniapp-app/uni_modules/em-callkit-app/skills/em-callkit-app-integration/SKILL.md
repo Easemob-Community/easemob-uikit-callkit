@@ -39,7 +39,7 @@ HBuilderX 只会自动下载 `uni_modules.dependencies`，**不会**自动安装
 
 1. 确保存在并安装以下两个依赖：
    ```bash
-   npm install "easemob-websdk@^5" "@easemob-community/callkit-core-v5@^0.1.0"
+   npm install "easemob-websdk@^5" "@easemob-community/callkit-core-v5@^0.2.0"
    ```
 2. **单一 SDK 实例约束**：如果宿主已经安装了 `easemob-websdk`，确认其主版本为 `5.x`，不要在子目录重复安装另一份 `easemob-websdk`。
 

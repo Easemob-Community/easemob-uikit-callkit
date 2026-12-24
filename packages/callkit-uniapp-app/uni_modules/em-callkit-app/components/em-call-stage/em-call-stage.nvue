@@ -206,7 +206,7 @@ export default {
 			default: '拒绝'
 		}
 	},
-	emits: ['accept', 'refuse', 'hangup', 'audio-changed', 'video-changed', 'media-command-failed', 'rtc-report', 'error'],
+	emits: ['accept', 'refuse', 'hangup', 'audio-changed', 'video-changed', 'media-command-failed', 'rtc-report', 'join-failed', 'error'],
 	data() {
 		return {
 			// 已调用过 join()，避免 watch 多次触发重复入房
@@ -468,7 +468,11 @@ export default {
 				if (!this.previewHandoffPending && this.view.visible && this.view.shouldJoin) this.joinCall()
 			}
 		},
+		'view.acceptResetId'(next) {
+			if (next) this.resetAccepting()
+		},
 		'view.callId'() {
+			this.resetAccepting()
 			if (!this.previewHandoffPending) this.stopLocalPreview()
 			this.resetCallComponent()
 			if (this.view.visible && this.view.shouldJoin) this.joinCall()
@@ -896,7 +900,13 @@ export default {
 				}).catch((error) => {
 					if (this.stageDisposed || epoch !== this.mediaEpoch || target !== this.$refs.call) return
 					this.joined = false
-					this.$emit('error', error)
+					if (error && error.category === 'cancelled') return
+					// 子组件已通过 error 上报原始错误，只有 join() 拒绝才触发此回执。
+					this.$emit('join-failed', {
+						callId: this.view.callId,
+						category: (error && error.category) || 'rtc-join',
+						error
+					})
 				})
 			})
 		},
@@ -975,6 +985,9 @@ export default {
 			this.emitRtcReport(state === 2 ? 'userVideoUnmuted' : 'userVideoMuted', {
 				uid: Number(data && data.uid)
 			})
+		},
+		resetAccepting() {
+			this.accepting = false
 		},
 		accept() {
 			if (this.accepting) return

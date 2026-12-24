@@ -33,7 +33,7 @@ npm 依赖（标准 `dependencies` / `peerDependencies`）不在 HBuilderX 的�
 2. 在宿主项目根目录安装 npm 依赖（HBuilderX 不会自动安装 npm 包）：
 
 ```bash
-npm install "easemob-websdk@^5" "@easemob-community/callkit-core-v5@^0.1.0"
+npm install "easemob-websdk@^5" "@easemob-community/callkit-core-v5@^0.2.0"
 ```
 
 3. 确认目录结构如下，且没有同时安装另一套 RTC 原生插件：
@@ -47,7 +47,7 @@ uni_modules/
 4. 在 `pages.json` 注册 `/pages/call/call`，可复制验证工程的 `pages/call/call.nvue`。
 5. 制作包含 Agora RTC 的自定义基座或正式安装包。RTC 插件升级后必须重新制作基座。
 
-当前发布清单版本为 1.0.5，配套验证的 RTC Release 为 1.1.1。后续升级以插件市场和 GitHub Release 的实际版本为准。
+当前发布清单版本为 1.0.7，配套验证的 RTC Release 为 1.1.1。后续升级以插件市场和 GitHub Release 的实际版本为准。
 
 ## 快速接入（推荐）
 
@@ -353,3 +353,14 @@ pnpm build:plugins
 - [ ] 更新记录、版本号、仓库地址和平台兼容性与 `package.json` 一致。
 - [ ] 不将 typecheck、组包成功或文档完成描述为真机验收通过。
 
+
+
+## 通话失败处理
+
+从 1.0.7 开始需配套 CallKit Core V5 0.2.0 或兼容更新版本。发起单聊、群聊时请捕获 Promise 异常。凭证无效时不发送邀请，被叫获取凭证失败会回复拒接。没有服务端 App ID 时请提供 `defaultRtcAppId`。
+
+- `createCallKitHost` 和 `attachCallStageHost` 支持 `onAcceptFailed(callId, error)` 和 `onEndFailed(callId, error)`。接听失败保留原振铃期限，结束信令发送失败仍会在本地结束，请以通话状态决定是否退场。
+- 页面应原样转交通话快照。接听失败后组件根据 `acceptResetId` 自动恢复，自定义页面也可调用通话舞台的 `resetAccepting()`。如果页面维护结束按钮锁，请在 `endResetId` 变化时释放。
+- 监听 `@join-failed` 获取 `{ callId, category, error }`，仅对仍匹配的通话处理。权限失败为 `permission`，鉴权失败为 `auth`，Token 过期或无效可进一步检查 `error.code`（109、110）或 `error.reason`（8、9）。主动取消不触发此事件。
+- 通用 `error` 用于诊断，视频绑定错误可看 `error.operation`（`bindVideo`、`unbindVideo`）。媒体控制失败可监听 `media-command-failed`。避免在通用错误和入房失败两个回调里重复挂断。
+- 不同 RTC UID 并行查询，同一 UID 的事件按顺序上报。查询超过 3 秒时先上报 UID，后续事件可重新查询。

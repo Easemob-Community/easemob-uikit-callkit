@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import { CALL_TYPE } from '@easemob-community/callkit-core-v5'
 import type { RtcAdapter } from '@easemob-community/callkit-core-v5'
+import { attachCallStageHost, CALL_STAGE_ACTION, CALL_STAGE_VIEW } from './ui/callStageHost'
 import { createUniappAppCallKit } from './core-adapter'
 
 function createMockClient() {
@@ -191,6 +192,52 @@ describe('createUniappAppCallKit — rtcOwnership', () => {
     expect(client.getRTCTokenInfo).toHaveBeenCalledTimes(1)
 
     await callkit.dispose()
+  })
+
+  it.each([undefined, 'configured'])('component 入房前校验 App ID，宿主兜底 %s', async defaultRtcAppId => {
+    const { client, handlers } = createMockClient()
+    client.getRTCTokenInfo.mockResolvedValue({ appId: '', rtcUid: 789, rtcToken: 'test', expireAt: Date.now() + 60000 })
+    const callkit = createUniappAppCallKit({ client: client as any, rtcOwnership: 'component', defaultRtcAppId })
+    try {
+      await Array.from(handlers.values())[0].onMessage(buildInviteMessage())
+      const view = callkit.callUi!.getView()
+      expect(view.visible).toBe(Boolean(defaultRtcAppId))
+      if (defaultRtcAppId) expect(view.appId).toBe(defaultRtcAppId)
+      else expect(callkit.core.isIdle()).toBe(true)
+    } finally {
+      await callkit.dispose()
+    }
+  })
+
+  it('真实 Core 接听发送失败只回执一次，舞台恢复后可重试并拒接', async () => {
+    const { client, handlers } = createMockClient()
+    const callkit = createUniappAppCallKit({ client: client as any, rtcOwnership: 'component' })
+    const onAcceptFailed = vi.fn()
+    const onEndFailed = vi.fn()
+    const bus = { $on: vi.fn(), $off: vi.fn(), $emit: vi.fn() }
+    vi.stubGlobal('uni', bus)
+    const detach = attachCallStageHost({ core: callkit.core, callUi: callkit.callUi!, onAcceptFailed, onEndFailed })
+    try {
+      const dispatch = bus.$on.mock.calls.find(([name]) => name === CALL_STAGE_ACTION)![1]
+      await Array.from(handlers.values())[0].onMessage(buildInviteMessage())
+      client.chatManager.sendMessage.mockRejectedValueOnce(Error('offline'))
+      dispatch({ type: 'accept', callId: 'call_1' })
+      await vi.waitFor(() => expect(onAcceptFailed).toHaveBeenCalledTimes(1))
+      expect(bus.$emit).toHaveBeenCalledWith(CALL_STAGE_VIEW, expect.objectContaining({
+        callId: 'call_1', ringing: true, acceptResetId: 1
+      }))
+      expect(callkit.core.canAccept()).toBe(true)
+      client.chatManager.sendMessage.mockRejectedValueOnce(Error('offline'))
+      dispatch({ type: 'refuse', callId: 'call_1' })
+      await vi.waitFor(() => expect(onEndFailed).toHaveBeenCalledTimes(1))
+      expect(onAcceptFailed).toHaveBeenCalledTimes(1)
+      expect(callkit.core.isIdle()).toBe(true)
+      expect(callkit.callUi!.getView().visible).toBe(false)
+    } finally {
+      detach()
+      vi.unstubAllGlobals()
+      await callkit.dispose()
+    }
   })
 
   it('component 模式 RTC 错误经真实 Core 暴露给宿主', async () => {

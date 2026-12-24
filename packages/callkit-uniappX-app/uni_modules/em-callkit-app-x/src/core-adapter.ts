@@ -144,14 +144,16 @@ export function createUniappAppCallKit(options: CreateUniappAppCallKitOptions): 
 
   core = new CallKitCore({
     imClient: imAdapter.connection,
+    requireRtcAppId: (ownership === 'component' || !!ownedRtcAdapter) && !options.defaultRtcAppId?.trim(),
     userProfile: options.userProfile,
     // 'component' 时显式不传，Core 内部 handleRtcEvent 有 if (!adapter) return 守卫
     ...(rtcAdapter ? { rtcAdapter } : {}),
-    createMessage: (payload: any) => imAdapter.createMessage(payload),
-    onEvent: (event) => {
-      callUi?.handleEvent(event)
-      options.onEvent?.(event)
-    }
+    createMessage: (payload: any) => imAdapter.createMessage(payload)
+  })
+
+  const offCore = core.onEvent((event) => {
+    callUi?.handleEvent(event)
+    options.onEvent?.(event)
   })
 
   ownedRtcAdapter?.setReportHandler((report) => {
@@ -197,6 +199,7 @@ export function createUniappAppCallKit(options: CreateUniappAppCallKitOptions): 
     async dispose() {
       if (disposed) return
       disposed = true
+      offCore()
       callUi?.dispose()
       await core.destroy()
       if (ownedRtcAdapter) await ownedRtcAdapter.dispose()
