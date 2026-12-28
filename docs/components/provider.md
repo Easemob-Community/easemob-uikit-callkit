@@ -4,7 +4,7 @@
 
 - **信令核心与媒体装配**：初始化 `@easemob-community/callkit-core-v5`、`WebRtcService` 与 IM 消息监听管线
 - **连接生命周期热响应**：当 `:chat-client` 置空（登出）时自动释放 Core、摘除监听并离开声网频道；切换新账号实例后自动重建
-- **全局行为配置（initConfig）**：统一控制呼叫无应答超时、WebAudio 合成铃音、窗口拖拽与日志级别
+- **全局行为配置（initConfig）**：统一控制呼叫无应答超时、WebAudio 合成铃音与日志级别
 - **资料数据源接管**：通过 `:get-user-info` 与 `:get-group-info` 批量补全用户昵称头像与群组信息
 - **声网客户端共享**：支持通过 `:agora-client` 注入业务已有的声网实例，与业务共享频道生命周期
 
@@ -14,7 +14,7 @@
 | --- | --- |
 | IM 连接绑定 | `chatClient`（必传，`shallowRef` 包装的已登录 `SDK5ChatClient`）、`isMiniCore` |
 | 声网媒体接入 | `agoraAppId`（可选，默认由 `getRTCTokenInfo` 动态返回）、`agoraClient`（外部实例注入） |
-| 窗口与振铃行为 | `initConfig.draggable`、`initConfig.enableRingtone`、`initConfig.inviteTimeout`、`initConfig.resizable` |
+| 振铃与超时 | `initConfig.enableRingtone`、`initConfig.inviteTimeout` |
 | 资料数据源 | `getUserInfo`（批量用户昵称/头像）、`getGroupInfo`（批量群名/群头像） |
 | 调试与日志 | `initConfig.debug`、`initConfig.logLevel`（`LogLevel.ERROR` ~ `LogLevel.VERBOSE`） |
 
@@ -46,6 +46,8 @@ import { chatClient } from './im/client'
 :::
 
 ## 常见配置
+
+完整字段及默认值见[配置 API](../api/configuration)。
 
 ### 资料数据源接管（getUserInfo / getGroupInfo）
 
@@ -100,7 +102,6 @@ import { EasemobChatCallKitProvider, LogLevel } from '@easemob-community/callkit
       logLevel: LogLevel.INFO,
       inviteTimeout: 30000,
       enableRingtone: true,
-      draggable: true,
     }"
   >
     <EasemobChatSingleCall />

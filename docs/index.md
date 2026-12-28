@@ -1,68 +1,37 @@
 ---
 layout: home
-
 hero:
   name: Easemob CallKit
-  text: 跨端单群聊音视频通话 UI 组件库
-  tagline: 基于环信 Web IM SDK 与声网 RTC 构建，共享框架无关信令核心，提供 Vue 3 Web 组件库与 uni-app x / uni-app 原生通话插件，开箱即用。
+  text: 单聊与群聊音视频通话
+  tagline: 在 Vue 3 网页或 uni-app 原生应用中接入语音和视频通话。环信 IM 传递邀请与接听消息，声网 RTC 传输音视频。
   actions:
     - theme: brand
-      text: 快速开始
+      text: Web 快速开始
       link: /callkit/guide/quickstart
     - theme: alt
-      text: 组件参考
-      link: /callkit/components/provider
-
+      text: 选择 App 插件
+      link: /callkit/guide/integration
 features:
-  - title: 统一信令核心
-    details: Web 与移动端共享 @easemob-community/callkit-core-v5 状态机与信令契约，浏览器与 Android / iOS 真机天然跨端互通。
-  - title: 单聊与群聊容器
-    details: 内置 1v1 音视频大窗、群组多人宫格/主画面布局、被叫振铃通知与最小化悬浮小窗，按通话状态自动显隐。
-  - title: 三套端侧交付
-    details: 覆盖 Vue 3 Web（callkit-vue3-v5）、uni-app x 蒸汽/标准模式（em-callkit-app-x）与传统 uni-app（em-callkit-app）。
-  - title: TypeScript
-    details: 全量 TypeScript 开发，组件 Props、Composables、Host 配置与通话事件负载均具备完整类型推导。
-  - title: 连接与资料可接管
-    details: 支持直接复用单群聊 UIKit 已登录的 ChatClient，并提供三级用户/群组资料优先级补全与自定义舞台配色。
-  - title: AI 集成（Skills）
-    details: 每个包与插件均随包内置标准 Agent Skill 与模板，让 AI 编程助手零踩坑完成依赖、事件桥与原生权限配置。
+  - title: 单聊通话
+    details: 从聊天页发起语音或视频邀请。被叫可直接接听或拒绝，接通后可切换大小画面。
+  - title: 群聊通话
+    details: 选择群成员发起多人通话。Web 端可在通话中追加邀请，切换宫格和主画面布局。
+  - title: 原生通话页
+    details: uni-app x 使用 .uvue，传统 uni-app 使用 .nvue。插件提供通话页模板和配套的原生 RTC 模块。
+  - title: 通话事件
+    details: 订阅来电、接听和结束事件，在聊天页显示通话结果或记录通话时长。
+  - title: 复用登录与资料
+    details: 沿用单群聊 UIKit 已登录的 IM 5.x 客户端，从业务通讯录读取用户昵称、头像和群名称。
+  - title: 界面定制
+    details: 为 Web 通话窗口设置背景图，或调整 App 通话页的配色、接听文案和群聊列数。
 ---
 
-## 快速开始
+## 选择接入方式
 
-在 Vue 3 Web 项目中安装依赖：
+| 项目 | 接入包 | 首次接入 |
+| --- | --- | --- |
+| Vue 3 Web | `@easemob-community/callkit-vue3-v5` | [登录并拨打第一通电话](./guide/quickstart) |
+| uni-app x · Android / iOS | `em-callkit-app-x` | [注册 .uvue 通话页](./guide/quickstart-uniapp-x) |
+| 传统 uni-app · Android / iOS | `em-callkit-app` | [注册 .nvue 通话页](./guide/quickstart-uniapp) |
 
-```bash
-pnpm add @easemob-community/callkit-vue3-v5 easemob-websdk agora-rtc-sdk-ng
-```
-
-引入样式并挂载根上下文 `EasemobChatCallKitProvider`：
-
-```ts
-// main.ts
-import { createApp } from 'vue'
-import '@easemob-community/callkit-vue3-v5/style.css' // 引入组件库独立样式产物
-import App from './App.vue'
-
-createApp(App).mount('#app')
-```
-
-在模板中挂载自动显隐的通话容器：
-
-```vue
-<template>
-  <EasemobChatCallKitProvider v-if="chatClient" :chat-client="chatClient">
-    <MainWorkspace />
-    <EasemobChatSingleCall />
-    <EasemobChatGroupCall :members="groupMembers" />
-    <InvitationNotification />
-  </EasemobChatCallKitProvider>
-</template>
-```
-
-移动端 App 工程请按宿主架构选择插件：
-
-- **uni-app x（标准模式 / Vapor 蒸汽模式）**：前往 [uni-app x 接入指南](/callkit/guide/quickstart-uniapp-x) 或从 [DCloud 插件市场（em-callkit-app-x）](https://ext.dcloud.net.cn/plugin?id=31215) 导入。
-- **传统 uni-app（Vue 3 + `.nvue`）**：前往 [传统 uni-app 接入指南](/callkit/guide/quickstart-uniapp) 或从 [DCloud 插件市场（em-callkit-app）](https://ext.dcloud.net.cn/plugin?id=31217) 导入。
-
-更多用法请查看 [快速开始指南](/callkit/guide/quickstart)、[组件文档](/callkit/components/provider) 与 [API 参考](/callkit/api/)。
+已有聊天功能？先看[如何复用登录连接](./guide/integration)，再按需接入[群聊邀请](./guide/calling#群组多人通话与追加邀请)、[通话事件](./api/composables/use-callkit-events)或[主题定制](./guide/theme)。
