@@ -142,7 +142,7 @@ pnpm run release -- --dry-run
 - `@easemob-community/callkit-core-v5`
 - `@easemob-community/callkit-vue3-v5`
 
-V5 使用独立版本线，不纳入 SDK 4 的 Changesets fixed 配置。`scripts/publish-v5.mjs` 默认只执行 dry-run，不会自动创建 Git tag 或推送远端。
+V5 使用独立版本线，不纳入 SDK 4 的 Changesets fixed 配置。`scripts/publish-v5.mjs` 默认只执行 dry-run，不会自动创建 Git tag 或推送远端。发布采用 pnpm pack + npm publish tgz：pnpm 在产物中改写 workspace 依赖，npm 负责浏览器 2FA，源 `package.json` 不会被发布脚本修改。
 
 ### 1. 发布前准备
 
@@ -156,34 +156,51 @@ npm login --registry=https://registry.npmjs.org
 npm whoami --registry=https://registry.npmjs.org
 ```
 
-如果本机默认 registry 是镜像源，正式发布时必须显式指定 `https://registry.npmjs.org`，不要发布到镜像源。
+脚本中的所有 npm 调用都显式指定 `https://registry.npmjs.org`，不依赖本机默认 registry。
 
 ### 2. 完整 dry-run
 
 ```bash
-pnpm run release:v5
-# 等价于：node scripts/publish-v5.mjs --dry-run
+# 全部 V5 npm 包
+pnpm release:v5
+
+# 只处理 Vue3 V5
+pnpm release:v5 --only vue3-v5
+
+# 从指定包开始按 Core → Vue3 拓扑顺序处理
+pnpm release:v5 --from vue3-v5
 ```
 
-dry-run 会执行 Core、Vue3、UniApp App 的测试与类型检查、UniApp X 类型检查、V5 统一构建、UniApp 插件组包、Core/Vue3 tgz 打包及 npm publish 包校验。任何门禁失败都不会进入后续发布步骤。
+包短名为 `core-v5`、`vue3-v5`，`--only` 支持逗号分隔多个包。dry-run 会执行 Core、Vue3、UniApp App 的测试与类型检查、UniApp X 类型检查和 V5 统一构建，再用 pnpm pack 生成临时 tgz、校验产物 manifest 并执行 npm publish 包校验。任何门禁失败都不会进入后续发布步骤。
+
+registry 已存在的 `${name}@${version}` 会自动跳过。临时 tgz 在系统临时目录中自动清理；需要保留本地产物时单独执行 `pnpm build:pack:v5`。
 
 ### 3. 正式发布
 
+真实发布必须在用户自己的终端（TTY）运行，由用户完成 npm 浏览器 passkey 或 OTP 交互：
+
 ```bash
-npm_config_registry=https://registry.npmjs.org node scripts/publish-v5.mjs --publish
+# 只发布 Vue3 V5
+pnpm release:v5:publish --only vue3-v5
+
+# 发布全部尚未发布的 V5 包
+pnpm release:v5:publish
 ```
 
-脚本按 **Core v5 → Vue3 v5** 的顺序发布，并临时把 Vue3 的 `workspace:*` 依赖替换为 Core 实际版本；结束后自动恢复 `workspace:*`。脚本不创建 tag，也不执行 `git push`。
+脚本按 **Core v5 → Vue3 v5** 的拓扑顺序处理，已发布版本自动跳过。`pnpm pack` 会把 Vue3 产物中的 Core `workspace:*` 依赖替换为实际版本；若产物 manifest 仍含 `workspace:`，发布会阻断。脚本不创建 tag，也不执行 `git push`。
 
 ### 4. 发布后验证
+
+正式发布后脚本自动回读 `<包>@latest`，最长等待 5 分钟。也可手动核对：
 
 ```bash
 npm view @easemob-community/callkit-core-v5 version --registry=https://registry.npmjs.org
 npm view @easemob-community/callkit-vue3-v5 version --registry=https://registry.npmjs.org
 npm view @easemob-community/callkit-vue3-v5 dependencies.@easemob-community/callkit-core-v5 --registry=https://registry.npmjs.org
+node --test scripts/publish-v5.test.mjs
 ```
 
-npm 返回成功但元数据短暂 404 时，应等待官方源处理后重试，不要重复发布同一版本。确认版本可见后，再检查 Git 工作区干净且 `workspace:*` 已恢复。
+npm 返回成功但元数据短暂 404 时，应等待官方源处理后重试，不要重复发布同一版本。确认版本可见后，再检查 Git 工作区没有发布脚本造成的 manifest 漂移。
 
 ### 5. 文档、提交与 tag
 

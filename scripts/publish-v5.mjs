@@ -4,18 +4,25 @@
  * V5 独立发布入口。
  *
  * 默认仅执行 npm publish --dry-run；只有显式传 --publish 才真正发布。
+ * pnpm pack 负责改写 workspace 依赖，npm publish 负责浏览器 2FA。
  * 不创建 git tag，不推送远端。
  */
 
-import { execFileSync } from 'node:child_process'
-import { readFile, writeFile } from 'node:fs/promises'
+import { spawnSync } from 'node:child_process'
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
+const npmRegistry = 'https://registry.npmjs.org'
+const packages = [
+  { dir: 'packages/callkit-core-v5', short: 'core-v5' },
+  { dir: 'packages/callkit-v5-vue3', short: 'vue3-v5' },
+]
 const args = process.argv.slice(2)
 const shouldPublish = args.includes('--publish')
-const dryRun = !shouldPublish || args.includes('--dry-run')
+const dryRun = !shouldPublish
 const help = args.includes('--help') || args.includes('-h')
 
 if (help) {
@@ -23,97 +30,182 @@ if (help) {
 V5 发布脚本
 
 用法:
-  node scripts/publish-v5.mjs             # 默认 dry-run，不发布
-  node scripts/publish-v5.mjs --dry-run   # 显式 dry-run
-  node scripts/publish-v5.mjs --publish   # 实际发布到 npm
+  node scripts/publish-v5.mjs                    # 默认 dry-run，不发布
+  node scripts/publish-v5.mjs --only vue3-v5     # 只演练 Vue3 V5
+  node scripts/publish-v5.mjs --from vue3-v5     # 从指定包开始按拓扑序演练
+  node scripts/publish-v5.mjs --publish          # 实际发布到 npm（需要用户 TTY）
+
+参数:
+  --only <包>     只处理指定包，可逗号分隔；短名：core-v5、vue3-v5
+  --from <包>     从指定包开始按拓扑顺序处理
+  --dry-run       显式演练，不能与 --publish 同用
+  --publish       正式发布，npm CLI 会启动浏览器 2FA
 
 流程:
-  1. 执行 V5 测试、类型检查、统一构建和 tgz 打包
-  2. 临时将 Vue3 V5 的 core-v5 workspace 依赖替换为实际版本
-  3. 按 core-v5 -> Vue3 V5 顺序执行 npm publish
-  4. 恢复 workspace 依赖
+  1. 执行 V5 关联包测试、类型检查和统一构建
+  2. 跳过 npm 已存在的版本
+  3. 用 pnpm pack 生成已改写 workspace 依赖的临时 tgz
+  4. 校验产物 manifest，再按 Core V5 -> Vue3 V5 顺序执行 npm publish
+  5. 正式发布后回读 npm latest，确认指向目标版本
 
-不会创建 git tag，也不会执行 git push。
+不会改写源 package.json，不会创建 git tag，也不会执行 git push。
 `)
   process.exit(0)
 }
 
-const knownArgs = new Set(['--publish', '--dry-run'])
-const unknownArgs = args.filter((arg) => !knownArgs.has(arg))
-if (unknownArgs.length) {
-  console.error(`未知参数: ${unknownArgs.join(', ')}`)
+function fail(message) {
+  console.error(`[publish:v5] ✗ ${message}`)
   process.exit(1)
 }
-if (shouldPublish && args.includes('--dry-run')) {
-  console.error('--publish 与 --dry-run 不能同时使用')
-  process.exit(1)
+
+function readFlagValue(flag) {
+  const index = args.indexOf(flag)
+  if (index < 0) return ''
+  const value = args[index + 1]
+  if (!value || value.startsWith('--')) fail(`${flag} 需要一个包名`)
+  return value
 }
+
+const only = readFlagValue('--only')
+const from = readFlagValue('--from')
+const flagsWithValues = new Set(['--only', '--from'])
+const booleanFlags = new Set(['--publish', '--dry-run', '--help', '-h'])
+for (let index = 0; index < args.length; index++) {
+  const arg = args[index]
+  if (flagsWithValues.has(arg)) {
+    index++
+  } else if (!booleanFlags.has(arg)) {
+    fail(`未知参数: ${arg}`)
+  }
+}
+if (shouldPublish && args.includes('--dry-run')) fail('--publish 与 --dry-run 不能同时使用')
+if (only && from) fail('--only 与 --from 不能同时使用')
 
 function run(command, commandArgs) {
   console.log(`\n$ ${command} ${commandArgs.join(' ')}`)
-  return execFileSync(command, commandArgs, { cwd: root, stdio: 'inherit' })
+  const result = spawnSync(command, commandArgs, { cwd: root, stdio: 'inherit', shell: false })
+  if (result.status !== 0) fail(`${command} ${commandArgs.join(' ')} 退出码 ${result.status ?? 'unknown'}`)
+  return result
 }
 
-async function readJson(filePath) {
-  return JSON.parse(await readFile(filePath, 'utf8'))
+function runCapture(command, commandArgs) {
+  return spawnSync(command, commandArgs, { cwd: root, encoding: 'utf8', shell: false })
+}
+
+function readJson(filePath) {
+  return JSON.parse(readFileSync(filePath, 'utf8'))
 }
 
 function assertVersion(manifest) {
   if (!/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/.test(manifest.version || '')) {
-    throw new Error(`${manifest.name} 的 version 无效: ${manifest.version || '(空)'}`)
+    fail(`${manifest.name} 的 version 无效: ${manifest.version || '(空)'}`)
   }
 }
 
-const corePkgPath = path.join(root, 'packages/callkit-core-v5/package.json')
-const vue3PkgPath = path.join(root, 'packages/callkit-v5-vue3/package.json')
-const corePkg = await readJson(corePkgPath)
-const vue3Pkg = await readJson(vue3PkgPath)
-assertVersion(corePkg)
-assertVersion(vue3Pkg)
+const packageEntries = packages.map((entry) => {
+  const manifest = readJson(path.join(root, entry.dir, 'package.json'))
+  assertVersion(manifest)
+  return { ...entry, name: manifest.name, version: manifest.version }
+})
+
+let selected = packageEntries
+if (only) {
+  const names = only.split(',').map((name) => name.trim()).filter(Boolean)
+  selected = selected.filter((pkg) => names.includes(pkg.short) || names.includes(pkg.dir) || names.includes(pkg.name))
+  if (selected.length !== names.length) {
+    fail(`--only 存在未匹配包：${only}（可选：${packages.map((pkg) => pkg.short).join(', ')}）`)
+  }
+} else if (from) {
+  const index = selected.findIndex((pkg) => pkg.short === from || pkg.dir === from || pkg.name === from)
+  if (index < 0) fail(`--from 未匹配到任何包：${from}`)
+  selected = selected.slice(index)
+}
 
 console.log('=====================================')
 console.log('准备发布 V5 scoped CallKit 包')
 console.log('=====================================')
-console.log(`  ${corePkg.name}: ${corePkg.version}`)
-console.log(`  ${vue3Pkg.name}: ${vue3Pkg.version}`)
-console.log(`  模式: ${shouldPublish ? '正式发布' : 'dry-run（不会发布）'}`)
-console.log('  Git: 不打 tag，不推送')
+console.log(`  模式: ${shouldPublish ? '正式发布（浏览器 2FA）' : 'dry-run（不会发布）'}`)
+console.log(`  Registry: ${npmRegistry}`)
+console.log(`  待处理包: ${selected.map((pkg) => `${pkg.name}@${pkg.version}`).join(' → ')}`)
+console.log('  Git: 不改 manifest，不打 tag，不推送')
 console.log('=====================================')
 
-if (shouldPublish) run('npm', ['whoami'])
-
-// dry-run 同样执行完整测试和构建；任何失败都阻止后续 npm 包校验。
-run(process.execPath, ['scripts/build-v5.mjs', '--pack'])
-
-const dependencyName = '@easemob-community/callkit-core-v5'
-const originalCoreDep = vue3Pkg.dependencies?.[dependencyName]
-if (!originalCoreDep) throw new Error(`${vue3Pkg.name} 未声明 ${dependencyName} 依赖`)
-
-const needRestore = originalCoreDep === 'workspace:*'
-if (needRestore) {
-  vue3Pkg.dependencies[dependencyName] = corePkg.version
-  await writeFile(vue3PkgPath, `${JSON.stringify(vue3Pkg, null, 2)}\n`)
-  console.log(`\n✓ 已临时将 ${dependencyName} 改为 ${corePkg.version}，与 pnpm pack 产物一致`)
+const whoami = runCapture('npm', ['whoami', '--registry', npmRegistry])
+if (whoami.status === 0) {
+  console.log(`[publish:v5] ✓ npm 已登录：${whoami.stdout.trim()}`)
+} else if (shouldPublish) {
+  fail(`未登录 npm 官方源，请先执行 npm login --registry ${npmRegistry}`)
+} else {
+  console.log('[publish:v5] ! npm 未登录，dry-run 可继续')
 }
 
+run(process.execPath, ['scripts/build-v5.mjs'])
+
+const packDir = mkdtempSync(path.join(tmpdir(), 'easemob-callkit-v5-publish-'))
+let done = 0
+let skipped = 0
+
 try {
-  for (const packageDir of ['packages/callkit-core-v5', 'packages/callkit-v5-vue3']) {
+  for (const pkg of selected) {
+    console.log(`\n[publish:v5] ── ${pkg.name}@${pkg.version} ──`)
+
+    const view = runCapture('npm', ['view', `${pkg.name}@${pkg.version}`, 'version', '--registry', npmRegistry])
+    if (view.status === 0 && view.stdout.trim()) {
+      console.log(`[publish:v5] ↷ registry 已存在，跳过`)
+      skipped++
+      continue
+    }
+
+    run('pnpm', ['--dir', pkg.dir, 'pack', '--pack-destination', packDir])
+    const tgzName = readdirSync(packDir).find((file) => file.endsWith('.tgz'))
+    if (!tgzName) fail(`${pkg.name} pack 后未找到 tgz 产物`)
+    const tgzPath = path.join(packDir, tgzName)
+
+    const manifest = runCapture('tar', ['-xzOf', tgzPath, 'package/package.json'])
+    if (manifest.status !== 0) fail(`读取 ${tgzName} 内 package.json 失败`)
+    if (manifest.stdout.includes('workspace:')) fail(`${pkg.name} 产物 manifest 仍含 workspace: 协议`)
+
     const publishArgs = [
       'publish',
-      `./${packageDir}`,
+      tgzPath,
       '--access',
       'public',
       '--no-git-checks',
+      '--registry',
+      npmRegistry,
+      '--tag',
+      'latest',
       ...(dryRun ? ['--dry-run'] : []),
     ]
     run('npm', publishArgs)
+
+    if (shouldPublish) {
+      let published = false
+      for (let attempt = 1; attempt <= 60; attempt++) {
+        const result = runCapture('npm', ['view', `${pkg.name}@latest`, 'version', '--registry', npmRegistry])
+        if (result.status === 0 && result.stdout.trim() === pkg.version) {
+          published = true
+          break
+        }
+        if (attempt < 60) {
+          console.log(`[publish:v5] … npm 元数据尚未指向 ${pkg.version}，5 秒后重试（${attempt}/59）`)
+          Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 5000)
+        }
+      }
+      if (!published) {
+        fail(`${pkg.name}@${pkg.version} 发布后 latest 未在 5 分钟内同步；请勿重复上传，先执行 npm dist-tag ls ${pkg.name} --registry ${npmRegistry}`)
+      }
+      console.log(`[publish:v5] ✓ latest 已指向 ${pkg.version}`)
+    }
+
+    rmSync(tgzPath, { force: true })
+    done++
   }
 } finally {
-  if (needRestore) {
-    vue3Pkg.dependencies[dependencyName] = originalCoreDep
-    await writeFile(vue3PkgPath, `${JSON.stringify(vue3Pkg, null, 2)}\n`)
-    console.log('\n✓ 已恢复 Vue3 V5 的 workspace:* 依赖')
-  }
+  if (existsSync(packDir)) rmSync(packDir, { recursive: true, force: true })
 }
 
-console.log(`\n✓ V5 ${shouldPublish ? '发布' : 'dry-run'} 流程完成`)
+console.log(`\n[publish:v5] ✓ ${shouldPublish ? '发布' : 'dry-run'}完成：处理 ${done} 个，跳过 ${skipped} 个`)
+if (!shouldPublish) {
+  console.log('[publish:v5] 正式发布请在用户终端执行：pnpm release:v5:publish' + (only ? ` --only ${only}` : from ? ` --from ${from}` : ''))
+}

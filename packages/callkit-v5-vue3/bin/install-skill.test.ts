@@ -84,4 +84,10 @@ describe('callkit-vue3-v5-integration skill package', () => {
       })
     ).toThrow(/不能与 Skill 源目录相同/)
   })
+
+  it('npm bin 使用不带 ./ 前缀的规范化路径', () => {
+    const pkgPath = path.resolve(__dirname, '..', 'package.json')
+    const pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf-8'))
+    expect(pkg.bin['callkit-v5-skill']).toBe('bin/install-skill.mjs')
+  })
 })
