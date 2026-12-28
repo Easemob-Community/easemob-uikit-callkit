@@ -65,7 +65,9 @@ function createHarness() {
     reportRtcEvent: vi.fn(async () => undefined)
   } as unknown as CallUiBridge
 
+  let onEvent: Handler | undefined
   const core = {
+    onEvent: vi.fn((fn: Handler) => { onEvent = fn; return () => { onEvent = undefined } }),
     getCurrentCallId: vi.fn(() => 'call_1'),
     canAccept: vi.fn(() => false),
     answerCall: vi.fn(async () => undefined),
@@ -78,7 +80,7 @@ function createHarness() {
     listeners.forEach((listener) => listener({ ...view }))
   }
 
-  return { callUi, core, push }
+  return { callUi, core, push, dispatch: (event: unknown) => onEvent?.(event) }
 }
 
 const viewEmits = () => emitted.filter((item) => item.event === CALL_STAGE_VIEW)
@@ -87,6 +89,30 @@ describe('attachCallStageHost', () => {
   beforeEach(() => {
     bus.clear()
     emitted.length = 0
+  })
+
+  it.each(['accept', 'refuse', 'hangup'] as const)('%s 失败事件和异常合并一次，允许重试', async action => {
+    const { callUi, core, push, dispatch } = createHarness()
+    const onAcceptFailed = vi.fn()
+    const onEndFailed = vi.fn()
+    const detach = attachCallStageHost({ callUi, core, onAcceptFailed, onEndFailed })
+    push({ visible: true, callId: 'call_1', ringing: true })
+    const fail = async () => {
+      dispatch({ type: 'callError', payload: { callId: 'call_1', error: 'offline',
+        type: action === 'hangup' ? 'hangupSendFailed' : 'answerSendFailed', context: { result: action } } })
+      throw Error('offline')
+    }
+    const method = action === 'hangup' ? core.hangup : core.answerCall
+    vi.mocked(method).mockImplementationOnce(fail).mockRejectedValueOnce(Error('retry'))
+    for (const n of [1, 2]) {
+      uni.$emit(CALL_STAGE_ACTION, { type: action, callId: 'call_1' })
+      await Promise.resolve()
+      expect(onAcceptFailed).toHaveBeenCalledTimes(action === 'accept' ? n : 0)
+      expect(onEndFailed).toHaveBeenCalledTimes(action === 'accept' ? 0 : n)
+      const key = action === 'accept' ? 'acceptResetId' : 'endResetId'
+      expect(viewEmits().slice(-1)[0].payload[key]).toBe(n)
+    }
+    detach()
   })
 
   it('页面 ready → 立刻回推一次快照', () => {

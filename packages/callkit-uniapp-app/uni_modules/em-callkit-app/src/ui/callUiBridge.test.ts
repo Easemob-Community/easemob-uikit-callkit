@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import { CALL_TYPE } from '@easemob-community/callkit-core-v5'
 import type { CallKitCore, CallKitEvent } from '@easemob-community/callkit-core-v5'
-import { createCallUiBridge, type CallViewComponent } from './callUiBridge'
+import { createCallUiBridge, type CallUiBridgeOptions, type CallViewComponent } from './callUiBridge'
 
 function createFakeCore(overrides?: Partial<{ audioEnabled: boolean; videoEnabled: boolean }>) {
   const state = {
@@ -324,8 +324,77 @@ describe('createCallUiBridge', () => {
     ])
   })
 
-  it('群聊 RTC UID 无服务端映射时，按已接听占位反推 userId', async () => {
-    const { core } = createFakeCore()
+  function createGroupCallee(resolveRtcUserId: CallUiBridgeOptions['resolveRtcUserId']) {
+    const { core, raw } = createFakeCore()
+    const bridge = createCallUiBridge({
+      core,
+      localUserId: 'user_local',
+      resolveRtcUserId,
+      resolveProfile: (userId) => ({ nickname: '同名', avatarURL: '/' + userId })
+    })
+    const group = {
+      callId: 'call_1', groupId: 'group_001', channel: 'ch_in',
+      callerUserId: 'user_a', callType: CALL_TYPE.VIDEO_MULTI
+    }
+    bridge.handleEvent({
+      type: 'groupCallInit',
+      payload: { ...group, callType: 'video', invitedMembers: ['user_local', 'user_b'] }
+    } as unknown as CallKitEvent)
+    bridge.handleEvent(incomingCallEvent(group))
+    bridge.handleEvent({
+      type: 'shouldJoinRtc',
+      payload: { ...group, role: 'callee', uid: 456, appId: 'app_in', token: 'token_in' }
+    } as unknown as CallKitEvent)
+    return { bridge, raw }
+  }
+
+  it.each([[1, 2], [2, 1]])('群聊被叫按 UID 映射同名成员，入房顺序 %i → %i', async (first, second) => {
+    const { bridge } = createGroupCallee((uid) => uid === 1 ? 'user_a' : 'user_b')
+    expect(bridge.getView().groupParticipants.map(p => p.userId)).toEqual(['user_b'])
+    await Promise.all([first, second].map(uid => bridge.reportRtcEvent({ type: 'userJoined', payload: { uid } })))
+    expect(bridge.getView().groupRtcProfiles).toMatchObject({
+      '1': { userId: 'user_a', avatarURL: '/user_a' },
+      '2': { userId: 'user_b', avatarURL: '/user_b' }
+    })
+  })
+
+  it('群聊发布时解析异常可重试，静音事件复用已确认的 UID 0 映射', async () => {
+    const resolve = vi.fn().mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce('user_a')
+    const { bridge, raw } = createGroupCallee(resolve)
+    await bridge.reportRtcEvent({ type: 'userPublished', payload: { uid: 0 } })
+    await bridge.reportRtcEvent({ type: 'userAudioMuted', payload: { uid: 0 } })
+    expect(resolve).toHaveBeenCalledTimes(2)
+    expect(raw.reportRtcEvent.mock.calls.map(([report]) => report.payload.userId)).toEqual(['user_a', 'user_a'])
+  })
+
+  it('群聊查询仍为空时保留裸 UID，后续事件可补齐身份', async () => {
+    const resolve = vi.fn().mockResolvedValueOnce(undefined).mockResolvedValueOnce(undefined).mockResolvedValue('user_a')
+    const { bridge, raw } = createGroupCallee(resolve)
+    await bridge.reportRtcEvent({ type: 'userJoined', payload: { uid: 1 } })
+    expect(raw.reportRtcEvent).toHaveBeenCalledWith({ type: 'userJoined', payload: { uid: 1 } })
+    expect(bridge.getView().groupRtcProfiles).toEqual({})
+    await bridge.reportRtcEvent({ type: 'userPublished', payload: { uid: 1 } })
+    expect(bridge.getView().groupRtcProfiles['1'].userId).toBe('user_a')
+  })
+
+  it('群聊事件携带身份时不查询，通话重置后不再重试旧查询', async () => {
+    const pending = deferred<string | undefined>()
+    const resolve = vi.fn(() => pending.promise)
+    const { bridge, raw } = createGroupCallee(resolve)
+    await bridge.reportRtcEvent({ type: 'userJoined', payload: { uid: 1, userId: 'user_a' } })
+    expect(resolve).not.toHaveBeenCalled()
+    const task = bridge.reportRtcEvent({ type: 'userJoined', payload: { uid: 2 } })
+    await Promise.resolve()
+    bridge.reset()
+    pending.resolve(undefined)
+    await task
+    expect(resolve).toHaveBeenCalledTimes(1)
+    expect(raw.reportRtcEvent).toHaveBeenCalledTimes(1)
+    expect(bridge.getView().groupRtcProfiles).toEqual({})
+  })
+
+  it('群聊 RTC UID 无映射时不能用唯一已接听成员反推 userId', async () => {
+    const { core, raw } = createFakeCore()
     const bridge = createCallUiBridge({
       core,
       localUserId: 'user_local',
@@ -357,12 +426,8 @@ describe('createCallUiBridge', () => {
 
     await bridge.reportRtcEvent({ type: 'userJoined', payload: { uid: 9 } })
 
-    expect(bridge.getView().groupRtcProfiles['9']).toEqual({
-      uid: '9',
-      userId: 'user_b',
-      nickname: 'user_b',
-      avatarURL: 'https://a/user_b.png'
-    })
+    expect(bridge.getView().groupRtcProfiles).toEqual({})
+    expect(raw.reportRtcEvent).toHaveBeenCalledWith({ type: 'userJoined', payload: { uid: 9 } })
   })
 
   it('群聊 RTC UID 解析成功后输出资料映射，供网格替换裸 UID', async () => {
@@ -615,6 +680,38 @@ describe('createCallUiBridge', () => {
     // 再报一次，此时 audioEnabled=false，与 muted=true 一致 → 不再切换
     bridge.syncMediaToCore({ audioMuted: true })
     expect(raw.toggleAudio).toHaveBeenCalledTimes(1)
+  })
+
+  it('不同 UID 并行，同 UID 共享超时并保序，迟到结果不写入缓存', async () => {
+    vi.useFakeTimers()
+    try {
+      const slow = deferred<string>()
+      const resolve = vi.fn((uid: string | number) => uid === 1 ? slow.promise : 'fast')
+      const { bridge, raw } = createGroupCallee(resolve)
+      const joined = bridge.reportRtcEvent({ type: 'userJoined', payload: { uid: 1 } })
+      const left = bridge.reportRtcEvent({ type: 'userLeft', payload: { uid: 1 } })
+      await bridge.reportRtcEvent({ type: 'userJoined', payload: { uid: 2 } })
+      expect(raw.reportRtcEvent.mock.calls.map(([r]) => r.payload.userId)).toEqual(['fast'])
+      expect(resolve).toHaveBeenCalledTimes(2)
+      await vi.advanceTimersByTimeAsync(3000)
+      await Promise.all([joined, left])
+      expect(raw.reportRtcEvent.mock.calls.map(([r]) => r.type)).toEqual(['userJoined', 'userJoined', 'userLeft'])
+      slow.resolve('stale')
+      await Promise.resolve()
+      expect(bridge.getView().groupRtcProfiles['1']).toBeUndefined()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('结束通话无需等待 SDK 返回，下一通相同 UID 重新查询', async () => {
+    const resolve = vi.fn().mockReturnValueOnce(new Promise(() => {})).mockResolvedValue('new')
+    const { bridge, raw } = createGroupCallee(resolve)
+    const old = bridge.reportRtcEvent({ type: 'userJoined', payload: { uid: 1 } })
+    bridge.handleEvent({ type: 'callEnded', payload: { callId: bridge.getView().callId } } as CallKitEvent)
+    await old
+    await bridge.reportRtcEvent({ type: 'userJoined', payload: { uid: 1 } })
+    expect(raw.reportRtcEvent.mock.calls.map(([r]) => r.payload.userId)).toEqual(['new'])
   })
 
   it('component RTC 事件串行解析 UID，后续事件复用映射且不乱序', async () => {

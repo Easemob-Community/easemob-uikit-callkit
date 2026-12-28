@@ -14,7 +14,7 @@
 | iOS | iOS 16 及以上 |
 | 页面类型 | `.uvue` |
 | 运行方式 | 自定义基座或正式 App 安装包 |
-| CallKit 插件版本 | 1.0.5 |
+| CallKit 插件版本 | 1.0.7 |
 | RTC 依赖版本 | 1.1.1 或兼容的更新版本 |
 
 不支持 H5、小程序、鸿蒙 NEXT、传统 nvue 页面和 Vue 2。插件不包含后台保活、系统来电、PushKit/CallKit、应用被杀后的唤醒或 RTC Token 自动续期。
@@ -36,7 +36,7 @@ HBuilderX 应根据依赖声明自动获取 RTC 插件。业务工程不要再�
 ### 2.2 安装 npm 依赖
 
 ```bash
-npm install "easemob-websdk@^5" "@easemob-community/callkit-core-v5@^0.1.0"
+npm install "easemob-websdk@^5" "@easemob-community/callkit-core-v5@^0.2.0"
 ```
 
 这两个包都是宿主 npm 依赖，HBuilderX 只自动安装 `uni_modules.dependencies`，不会安装 npm 包，需要在项目根目录手动执行。宿主应统一控制 `easemob-websdk` 版本，避免业务 IM 与 CallKit 使用不同 SDK 实例。
@@ -289,3 +289,14 @@ RTC 插件声明 Android 所需权限，但业务仍需在合适时机申请运�
 - 安装 `easemob-websdk`、注册通话页并重新制作自定义基座后跑通核心流程。
 
 生成发布目录或通过 typecheck 不代表已完成真机验收或插件市场上架。
+
+
+## 通话失败处理
+
+从 1.0.7 开始需配套 CallKit Core V5 0.2.0 或兼容更新版本。发起单聊、群聊时请捕获 Promise 异常。凭证无效时不发送邀请，被叫获取凭证失败会回复拒接。没有服务端 App ID 时请提供 `defaultRtcAppId`。
+
+- `createCallKitHost` 和 `attachCallStageHost` 支持 `onAcceptFailed(callId, error)` 和 `onEndFailed(callId, error)`。接听失败保留原振铃期限，结束信令发送失败仍会在本地结束，请以通话状态决定是否退场。
+- 页面应原样转交通话快照。接听失败后组件根据 `acceptResetId` 自动恢复，自定义页面也可调用通话舞台的 `resetAccepting()`。如果页面维护结束按钮锁，请在 `endResetId` 变化时释放。
+- 监听 `@join-failed` 获取 `{ callId, category, error }`，仅对仍匹配的通话处理。权限失败为 `permission`，鉴权失败为 `auth`，Token 过期或无效可进一步检查 `error.code`（109、110）或 `error.reason`（8、9）。主动取消不触发此事件。
+- 通用 `error` 用于诊断，视频绑定错误可看 `error.operation`（`bindVideo`、`unbindVideo`）。媒体控制失败可监听 `media-command-failed`。避免在通用错误和入房失败两个回调里重复挂断。
+- 不同 RTC UID 并行查询，同一 UID 的事件按顺序上报。查询超过 3 秒时先上报 UID，后续事件可重新查询。

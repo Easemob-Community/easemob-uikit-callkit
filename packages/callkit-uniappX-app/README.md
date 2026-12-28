@@ -8,7 +8,7 @@
 
 | 项目 | 当前配置 |
 |---|---|
-| CallKit 插件 | `em-callkit-app-x` 1.0.5 |
+| CallKit 插件 | `em-callkit-app-x` 1.0.7 |
 | RTC 插件 | `em-agora-rtc-uts-x` 1.1.1 |
 | IM SDK | `easemob-websdk` 5.x |
 | Core | `@easemob-community/callkit-core-v5` 0.1.x |
@@ -53,7 +53,7 @@ npm install
 新业务工程需要在项目根目录安装 npm 依赖（HBuilderX 只自动安装 uni_modules 依赖，不会安装 npm 包）：
 
 ```bash
-npm install "easemob-websdk@^5" "@easemob-community/callkit-core-v5@^0.1.0"
+npm install "easemob-websdk@^5" "@easemob-community/callkit-core-v5@^0.2.0"
 ```
 
 从插件市场导入 `em-callkit-app-x` 后，检查 `uni_modules.dependencies` 是否自动得到 `em-agora-rtc-uts-x`，并确认 `node_modules` 中存在 `@easemob-community/callkit-core-v5`。

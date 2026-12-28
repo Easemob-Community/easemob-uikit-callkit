@@ -3,7 +3,7 @@
 		<view v-if="view.visible" class="stage-wrap" :style="stageStyle">
 			<em-call-stage :view="view" :theme="theme" @accept="onAccept" @refuse="onRefuse" @hangup="onHangup"
 				@audio-changed="onAudioChanged" @video-changed="onVideoChanged" @media-command-failed="onMediaCommandFailed"
-				@rtc-report="onRtcReport" @error="onError" />
+				@rtc-report="onRtcReport" @join-failed="onJoinFailed" @error="onError" />
 		</view>
 
 		<view v-else class="fallback">
@@ -81,6 +81,7 @@ function handleView(next: any) {
 		if (typeof next.callId !== 'string' || !next.callId) return
 		pageCallId.value = next.callId
 	}
+	if (next.endResetId && next.endResetId !== view.value.endResetId) ending.value = false
 	view.value = next
 	if (next.visible) {
 		failure.value = ''
@@ -152,6 +153,9 @@ function onMediaCommandFailed(payload: any) {
 }
 function onRtcReport(report: any) {
 	if (report && typeof report.type === 'string') sendAction('rtc-event', { report })
+}
+function onJoinFailed(payload: any) {
+	endCall('hangup', { callId: payload.callId })
 }
 function onError(error: any) {
 	console.error('[CallPage] 通话页错误', error)

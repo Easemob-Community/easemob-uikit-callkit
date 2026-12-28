@@ -5,7 +5,7 @@ import { GroupManager } from 'easemob-websdk/managers/group'
 import { CALL_TYPE, type CallKitCore, type CallKitEvent } from '@easemob-community/callkit-core-v5'
 import { createUniappAppCallKit } from '../core-adapter'
 import type { UniappAppCallKit } from '../core-adapter'
-import { attachCallStageHost } from '../ui/callStageHost'
+import { attachCallStageHost, type CallStageHostOptions } from '../ui/callStageHost'
 import type { CallUiBridge } from '../ui/callUiBridge'
 import type { SDK5IMAdapter } from '../im/SDK5IMConnectionAdapter'
 
@@ -16,7 +16,7 @@ export interface ImConnectionChangeEvent {
   reason?: string
 }
 
-export interface CreateCallKitHostOptions {
+export interface CreateCallKitHostOptions extends Pick<CallStageHostOptions, 'onAcceptFailed' | 'onEndFailed'> {
   appKey: string
   userId: string
   /** SDK 5.x 只支持 token 登录；密码登录需要服务端先换 token */
@@ -199,6 +199,8 @@ export async function createCallKitHost(options: CreateCallKitHostOptions): Prom
   const offStageHost = attachCallStageHost({
     callUi,
     core: callkit.core,
+    onAcceptFailed: options.onAcceptFailed,
+    onEndFailed: options.onEndFailed,
     onClosed: () => {
       onCallPage = false
     },

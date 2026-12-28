@@ -2,7 +2,7 @@
   "id": "em-callkit-app",
   "name": "em-callkit-app",
   "displayName": "环信 CallKit SDK5（uni-app）",
-  "version": "1.0.5",
+  "version": "1.0.7",
   "description": "环信 CallKit SDK5 音视频通话插件，适用传统 uni-app nvue App",
   "main": "index.ts",
   "types": "index.ts",
@@ -22,7 +22,7 @@
     "uni-app-x": ""
   },
   "dependencies": {
-    "@easemob-community/callkit-core-v5": "^0.1.0"
+    "@easemob-community/callkit-core-v5": "^0.2.0"
   },
   "peerDependencies": {
     "easemob-websdk": "^5.0.0"
@@ -38,7 +38,7 @@
           "vue": {
             "vue2": "x",
             "vue3": {
-              "extVersion": "1.0.5",
+              "extVersion": "1.0.7",
               "minVersion": ""
             }
           },
@@ -49,16 +49,16 @@
           "app": {
             "vue": "x",
             "nvue": {
-              "extVersion": "1.0.5",
+              "extVersion": "1.0.7",
               "minVersion": ""
             },
             "android": {
               "minVersion": "21",
-              "extVersion": "1.0.5"
+              "extVersion": "1.0.7"
             },
             "ios": {
               "minVersion": "16",
-              "extVersion": "1.0.5"
+              "extVersion": "1.0.7"
             },
             "harmony": "x"
           },

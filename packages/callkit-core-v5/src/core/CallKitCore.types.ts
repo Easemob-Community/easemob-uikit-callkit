@@ -45,6 +45,8 @@ export interface CallKitCoreConfig {
   }
   /** RTC 适配器（可选）。配置后 Core 会自动处理 RTC 指令事件 */
   rtcAdapter?: RtcAdapter
+  /** 宿主没有备用 RTC App ID 且入房必须依赖服务端下发时启用。 */
+  requireRtcAppId?: boolean
   /** 全局事件回调（兼容旧接口，与 onUIEvent/onRtcEvent 可共存） */
   onEvent?: (event: CallKitEvent) => void
   /** UI 层事件回调：显示弹窗、更新界面、处理通话生命周期 */

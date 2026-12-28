@@ -294,9 +294,9 @@ describe('createSDK5IMAdapter', () => {
     const { client } = createMockClient()
     const adapter = createSDK5IMAdapter(client)
 
-    const result = await adapter.connection.getUserIdByRTCUIds(['123'])
+    const result = await adapter.connection.getUserIdByRTCUIds(['123', 2147483648, '4294967295'])
 
-    expect(client.getUserIdsWithRTCUids).toHaveBeenCalledWith([123])
+    expect(client.getUserIdsWithRTCUids).toHaveBeenCalledWith([123, 2147483648, 4294967295])
     expect(result.data).toEqual({ '123': 'user_a' })
   })
 
@@ -304,6 +304,7 @@ describe('createSDK5IMAdapter', () => {
     const { client } = createMockClient()
     const adapter = createSDK5IMAdapter(client)
 
+    await expect(adapter.connection.getUserIdByRTCUIds([4294967296])).rejects.toThrow('非法 RTC UID')
     await expect(adapter.connection.getUserIdByRTCUIds(['abc'])).rejects.toThrow('非法 RTC UID')
   })
 

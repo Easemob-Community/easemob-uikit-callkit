@@ -57,7 +57,7 @@ interface NormalizedIncomingMessage {
   message: Record<string, any>
 }
 
-const RTC_UID_MAX = 2147483647
+const RTC_UID_MAX = 0xffffffff
 // 信令协议使用 Unix 毫秒；拒绝秒值、截断的 32 位值以及明显超前的时钟。
 const MIN_SIGNAL_TIMESTAMP = Date.UTC(2000, 0, 1)
 const MAX_SIGNAL_CLOCK_SKEW_MS = 60_000

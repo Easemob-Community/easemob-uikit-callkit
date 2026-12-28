@@ -1,39 +1,23 @@
 <template>
-  <div
-    v-if="session"
-    ref="elementRef"
-    class="group-call-shell"
-    :class="{ 'is-cleared': isCleared }"
-    :style="style"
-  >
-    <header class="group-call-header" @mousedown="startDrag">
-      <div class="group-call-title-wrap">
-        <div class="group-call-title">{{ displayTitle }}</div>
-        <div class="group-call-sub">
-          {{ statusText }} · {{ durationText }} · {{ activeParticipants.length }}人
-        </div>
+  <div v-if="session" ref="elementRef" class="gcall-shell" :class="{ 'is-dragging': isDragging }" :style="style">
+    <!-- Header（拖拽触发区） -->
+    <div class="gcall-header" :inert="isCleared" :class="{ hidden: isCleared }" @mousedown="startDrag">
+      <div class="gcall-header-left" :title="statusText + ' · ' + activeParticipants.length + '人'">
+        <span class="gcall-title">{{ displayTitle }}</span>
+        <span class="gcall-duration">{{ durationText }}</span>
       </div>
-      <div class="group-call-header-actions" @mousedown.stop>
-        <button
-          class="header-icon-btn"
-          type="button"
-          :title="isCleared ? '恢复界面' : '清屏'"
-          :aria-label="isCleared ? '恢复界面' : '清屏'"
-          @click="toggleCleared"
-        >
-          <CallKitIcon name="chevron-4-cluster" :width="16" :height="16" />
+      <div class="gcall-header-right" @mousedown.stop>
+        <button type="button" class="gcall-header-btn" title="添加成员" aria-label="邀请成员" @click="showMemberList = true">
+          <CallKitIcon name="person-add-fill" :width="20" :height="20" />
         </button>
-        <button
-          class="header-icon-btn"
-          type="button"
-          title="最小化"
-          aria-label="最小化通话"
-          @click="handleMinimize"
-        >
-          <CallKitIcon name="chevron-4-all-around" :width="16" :height="16" />
+        <button type="button" class="gcall-header-btn" title="清屏" aria-label="清屏" @click="toggleCleared">
+          <CallKitIcon name="chevron-4-all-around" :width="20" :height="20" />
+        </button>
+        <button type="button" class="gcall-header-btn" title="最小化" aria-label="最小化通话" @click="handleMinimize">
+          <CallKitIcon name="chevron-4-cluster" :width="20" :height="20" />
         </button>
       </div>
-    </header>
+    </div>
 
     <!-- 状态提示：媒体输入 / 网络 / 播放被拦截 / 错误 -->
     <div v-if="hasNotices" class="group-call-notices">
@@ -53,13 +37,13 @@
       </div>
     </div>
 
-    <main class="group-call-body" @click="restoreIfCleared">
+    <main class="gcall-content" @click.self="toggleCleared">
       <VideoGrid
         v-if="layoutMode === 'grid'"
         :participants="activeParticipants"
         :selected-id="selectedId"
         :get-video-track="getParticipantVideoTrack"
-        @select="selectedId = $event"
+        @select="selectParticipant"
       />
       <MainVideoLayout
         v-else
@@ -67,66 +51,78 @@
         :selected-id="selectedId"
         :get-video-track="getParticipantVideoTrack"
         @select="selectedId = $event"
+        @exit="showGrid"
       />
 
-      <div v-if="showMemberList" class="group-member-modal" @click.self="showMemberList = false">
-        <EasemobChatGroupMemberList
-          :group-id="session.groupId"
-          :members="members"
-          :existing-user-ids="activeUserIds"
-          @close="showMemberList = false"
-          @invite="handleInvite"
-        />
-      </div>
+      <button v-if="isCleared" class="gcall-restore" type="button" @click="toggleCleared">
+        <span class="gcall-clear-hint show">点击画面恢复控制栏</span>
+      </button>
     </main>
 
-    <footer class="group-call-footer" @mousedown.stop>
-      <button
-        class="control-btn"
-        :class="{ 'is-off': !audioEnabled }"
-        type="button"
-        :title="audioEnabled ? '静音' : '取消静音'"
-        :aria-label="audioEnabled ? '静音' : '取消静音'"
-        :aria-pressed="!audioEnabled"
-        @click="toggleAudio"
-      >
-        <CallKitIcon :name="audioEnabled ? 'mic-on' : 'mic-slash'" />
-      </button>
+    <!-- Controls -->
+    <div class="gcall-controls" :inert="isCleared" :class="{ hidden: isCleared }">
+      <!-- 静音 -->
+      <div class="gcall-control-group">
+        <button
+          class="gcall-control-btn"
+          :class="{ active: !audioEnabled }"
+          type="button"
+          :aria-label="audioEnabled ? '静音' : '取消静音'"
+          :aria-pressed="!audioEnabled"
+          @click="toggleAudio"
+        >
+          <CallKitIcon
+            :name="!audioEnabled ? 'mic-slash' : 'mic-on'"
+            :width="20"
+            :height="20"
+          />
+        </button>
+        <span class="gcall-control-label">
+          {{ !audioEnabled ? '取消静音' : '静音' }}
+        </span>
+      </div>
 
-      <button
-        v-if="isVideoCall"
-        class="control-btn"
-        :class="{ 'is-off': !videoEnabled }"
-        type="button"
-        :title="videoEnabled ? '关闭摄像头' : '开启摄像头'"
-        :aria-label="videoEnabled ? '关闭摄像头' : '开启摄像头'"
-        :aria-pressed="!videoEnabled"
-        @click="toggleVideo"
-      >
-        <CallKitIcon :name="videoEnabled ? 'video-camera' : 'video-camera-xmark'" />
-      </button>
+      <!-- 摄像头 -->
+      <div v-if="isVideoCall" class="gcall-control-group">
+        <button
+          class="gcall-control-btn"
+          :class="{ 'disabled-state': !videoEnabled }"
+          type="button"
+          :aria-label="videoEnabled ? '关闭摄像头' : '开启摄像头'"
+          :aria-pressed="!videoEnabled"
+          @click="toggleVideo"
+        >
+          <CallKitIcon
+            :name="videoEnabled ? 'video-camera' : 'video-camera-xmark'"
+            :width="20"
+            :height="20"
+          />
+        </button>
+        <span class="gcall-control-label">
+          {{ videoEnabled ? '关闭摄像头' : '开启摄像头' }}
+        </span>
+      </div>
 
-      <button class="control-btn" type="button" title="邀请成员" aria-label="邀请成员" @click="showMemberList = true">
-        <CallKitIcon name="person-add-fill" />
-      </button>
+      <!-- 挂断 -->
+      <div class="gcall-control-group">
+        <button type="button" aria-label="挂断通话" class="gcall-control-btn hangup" @click="handleHangup">
+          <CallKitIcon name="phone-hang" :width="20" :height="20" />
+        </button>
+        <span class="gcall-control-label">挂断</span>
+      </div>
+      <DeviceSelector class="gcall-devices" :show-camera="isVideoCall" :camera-enabled="isVideoCall && videoEnabled" />
+    </div>
 
-      <button
-        class="control-btn"
-        type="button"
-        :title="layoutMode === 'grid' ? '切换主画面' : '切换网格'"
-        :aria-label="layoutMode === 'grid' ? '切换为主画面布局' : '切换为网格布局'"
-        @click="layoutMode = layoutMode === 'grid' ? 'main' : 'grid'"
-      >
-        <CallKitIcon :name="layoutMode === 'grid' ? 'chevron-4-cluster' : 'chevron-4-all-around'" />
-      </button>
-
-      <!-- 音视频设备切换（摄像头/麦克风） -->
-      <DeviceSelector :show-camera="isVideoCall" :camera-enabled="isVideoCall && videoEnabled" />
-
-      <button class="control-btn is-danger" type="button" title="挂断" aria-label="挂断通话" @click="handleHangup">
-        <CallKitIcon name="phone-hang" />
-      </button>
-    </footer>
+    <div v-if="showMemberList" class="easemob-chat-member-list-modal" @click.self="showMemberList = false">
+      <EasemobChatGroupMemberList
+        :group-id="session.groupId"
+        :members="members"
+        :existing-user-ids="activeUserIds"
+        :inviting-user-ids="invitingUserIds"
+        @close="showMemberList = false"
+        @invite="handleInvite"
+      />
+    </div>
   </div>
 </template>
 
@@ -181,12 +177,12 @@ const selectedId = ref('')
 const showMemberList = ref(false)
 const isCleared = ref(false)
 
-const { elementRef, style, startDrag } = useDraggable({
+const { elementRef, style, startDrag, isDragging } = useDraggable({
   centered: true,
-  width: 960,
-  height: 640,
+  width: 800,
+  height: 600,
   boundary: true,
-  boundaryPadding: 16,
+  boundaryPadding: 10,
 })
 
 const displayTitle = computed(
@@ -205,6 +201,10 @@ const videoEnabled = computed(() => callState.videoEnabled)
 const statusText = computed(() => (isVideoCall.value ? '群组视频通话' : '群组语音通话'))
 
 const activeUserIds = computed(() => activeParticipants.value.map((p) => p.userId))
+
+const invitingUserIds = computed(() =>
+  activeParticipants.value.filter((p) => p.state === 'invited').map((p) => p.userId)
+)
 
 const mediaWarnings = computed(() => {
   const warnings: string[] = []
@@ -238,8 +238,15 @@ function toggleCleared(): void {
   isCleared.value = !isCleared.value
 }
 
-function restoreIfCleared(): void {
-  if (isCleared.value) isCleared.value = false
+function selectParticipant(userId: string): void {
+  if (activeParticipants.value.length < 2) return
+  selectedId.value = userId
+  layoutMode.value = 'main'
+}
+
+function showGrid(): void {
+  selectedId.value = ''
+  layoutMode.value = 'grid'
 }
 
 function handleMinimize(): void {

@@ -33,6 +33,14 @@ For UniApp Android/iOS, create the instance through `callkit-uniapp-app`. Do not
 - RTC remains behind `RtcAdapter`.
 - SDK 5 message and token differences stay in the platform IM adapter.
 
+## RTC credentials during signaling
+
+Core waits up to 1.5 seconds for RTC credentials before sending an invitation or showing an incoming call. If this request fails, signaling continues. The incoming event may contain an empty token and no UID. Use the credentials from `shouldJoinRtc` for media.
+
+At join time, Core retries missing credentials once with a 10-second deadline. If that fails, Core reports a local `callError` and skips joining and publishing. It keeps the signaling session active until the host or peer ends it. Hosts can distinguish the two failures using `payload.context.phase` (`prefetch` or `join`).
+
+Core and the Web adapter accept assigned numeric UIDs from 1 through 4294967295. Zero represents an unassigned UID. Native bridges may have narrower limits.
+
 ## Build and test
 
 ```bash

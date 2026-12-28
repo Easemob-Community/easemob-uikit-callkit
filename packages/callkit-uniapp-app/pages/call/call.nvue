@@ -8,7 +8,7 @@
 		<view v-if="view.visible" class="stage-wrap" :style="stageStyle">
 			<em-call-stage :view="view" :theme="theme" @accept="onAccept" @refuse="onRefuse" @hangup="onHangup"
 				@audio-changed="onAudioChanged" @video-changed="onVideoChanged" @media-command-failed="onMediaCommandFailed"
-				@rtc-report="onRtcReport" @error="onError" />
+				@rtc-report="onRtcReport" @join-failed="onJoinFailed" @error="onError" />
 		</view>
 
 		<!-- 兜底：直接进来 / 宿主没推快照时不再白屏 -->
@@ -140,6 +140,7 @@ export default {
 				if (typeof next.callId !== 'string' || !next.callId) return
 				this.pageCallId = next.callId
 			}
+			if (next.endResetId && next.endResetId !== this.view.endResetId) this.ending = false
 			this.view = next
 			if (next.visible) {
 				this.failure = ''
@@ -211,6 +212,9 @@ export default {
 			if (report && typeof report.type === 'string') {
 				this.sendAction('rtc-event', { report })
 			}
+		},
+		onJoinFailed(payload) {
+			this.endCall('hangup', { callId: payload.callId })
 		},
 		onError(error) {
 			console.error('[demo] 通话页错误', error)

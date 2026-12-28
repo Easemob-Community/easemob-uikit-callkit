@@ -7,7 +7,7 @@
 		:reject-text="rejectText" @accept="emit('accept')" @refuse="emit('refuse')" @hangup="emit('hangup')"
 		@audio-changed="emit('audio-changed', $event)" @video-changed="emit('video-changed', $event)"
 		@media-command-failed="emit('media-command-failed', $event)" @rtc-report="emit('rtc-report', $event)"
-		@error="emit('error', $event)" />
+		@join-failed="emit('join-failed', $event)" @error="emit('error', $event)" />
 </template>
 
 <script setup lang="ts">
@@ -35,6 +35,7 @@ const emit = defineEmits([
 	'video-changed',
 	'media-command-failed',
 	'rtc-report',
+	'join-failed',
 	'error'
 ])
 </script>

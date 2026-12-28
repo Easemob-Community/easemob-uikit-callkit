@@ -40,6 +40,8 @@ export interface CallStageHostOptions {
   core: CallKitCore
   /** nvue 页面退场回调（复位“是否已在通话页”的标记） */
   onClosed?: () => void
+  onAcceptFailed?: (callId: string, error: unknown) => void
+  onEndFailed?: (callId: string, error: unknown) => void
   logger?: (message: string, data?: unknown) => void
 }
 
@@ -54,24 +56,76 @@ export function attachCallStageHost(options: CallStageHostOptions): () => void {
 
   let navigationCallId = callUi.getView().callId
   let endingCallId: string | undefined
+  let acceptResetId = 0
+  let endResetId = 0
 
   const emitView = (view: CallViewProps = callUi.getView()) => {
     if (disposed) return
     if (view.visible && view.callId) navigationCallId = view.callId
     // Send a snapshot, never a mutable bridge reference.
-    uni.$emit(CALL_STAGE_VIEW, { ...view })
+    uni.$emit(CALL_STAGE_VIEW, { ...view, acceptResetId, endResetId })
   }
 
   const offChange = callUi.onChange((view) => emitView(view))
 
-  const answer = (callId: string, result: 'accept' | 'refuse') => core.answerCall({ callId, result })
+  // Core 发送失败通过 callError 同步通知，参数/生命周期异常则可能直接抛出。
+  // 两个入口共享本次操作的回执，下一次重试有独立的回执。
+  type Operation = 'accept' | 'refuse' | 'hangup'
+  type Attempt = { callId: string; action: Operation; failed: boolean }
+  let accepting: Attempt | undefined
+  let ending: Attempt | undefined
+
+  const fail = (attempt: Attempt, error: unknown) => {
+    const { callId, action } = attempt
+    const accept = action === 'accept'
+    if (disposed || attempt.failed || attempt !== (accept ? accepting : ending)) return
+    if (core.getCurrentCallId() !== callId) return
+    attempt.failed = true
+    if (accept) acceptResetId++
+    else endResetId++
+    emitView()
+    log(accept ? 'Accept failed' : 'End call failed', error)
+    try {
+      const callback = accept ? options.onAcceptFailed : options.onEndFailed
+      callback?.(callId, error)
+    } catch (callbackError) {
+      log('Failure callback threw', callbackError)
+    }
+  }
+
+  const offError = core.onEvent((event) => {
+    if (event.type !== 'callError') return
+    const { type, callId, context, error } = event.payload
+    const action = type === 'hangupSendFailed' ? 'hangup'
+      : type === 'answerSendFailed' ? context?.result : undefined
+    const attempt = action === 'accept' ? accepting : ending
+    if (attempt && attempt.callId === callId && attempt.action === action) fail(attempt, error)
+  })
+
+  const run = async (callId: string, action: Operation) => {
+    if (endingCallId === callId || (action === 'accept' && accepting?.callId === callId)) return
+    const attempt = { callId, action, failed: false }
+    if (action === 'accept') accepting = attempt
+    else {
+      ending = attempt
+      endingCallId = callId
+      accepting = undefined
+    }
+    try {
+      if (action === 'hangup') await core.hangup({ callId })
+      else await core.answerCall({ callId, result: action })
+    } catch (error) {
+      fail(attempt, error)
+    } finally {
+      if (accepting === attempt) accepting = undefined
+      if (ending === attempt) {
+        ending = undefined
+        if (attempt.failed) endingCallId = undefined
+      }
+    }
+  }
   const end = (callId: string, refuse: boolean) => {
-    if (endingCallId === callId) return
-    endingCallId = callId
-    Promise.resolve(refuse ? answer(callId, 'refuse') : core.hangup({ callId })).catch((error) => {
-      if (endingCallId === callId) endingCallId = undefined
-      log('End call failed', error)
-    })
+    void run(callId, refuse ? 'refuse' : 'hangup')
   }
 
   const handler = (action: CallStageAction) => {
@@ -98,9 +152,7 @@ export function attachCallStageHost(options: CallStageHostOptions): () => void {
     if (callId !== activeCallId) return
     switch (action.type) {
       case 'accept':
-        if (endingCallId !== callId) {
-          Promise.resolve(answer(callId, 'accept')).catch((error) => log('Accept failed', error))
-        }
+        void run(callId, 'accept')
         break
       case 'refuse':
         end(callId, true)
@@ -143,6 +195,7 @@ export function attachCallStageHost(options: CallStageHostOptions): () => void {
   return () => {
     if (disposed) return
     disposed = true
+    offError()
     offChange()
     uni.$off(CALL_STAGE_ACTION, handler)
   }

@@ -133,7 +133,7 @@
 
 	const emit = defineEmits([
 		'accept', 'refuse', 'hangup', 'audio-changed', 'video-changed',
-		'media-command-failed', 'rtc-report', 'error'
+		'media-command-failed', 'rtc-report', 'join-failed', 'error'
 	])
 
 	const call = ref<any>(null)
@@ -587,7 +587,13 @@
 			}).catch((error) => {
 				if (stageDisposed || epoch !== mediaEpoch || target !== call.value) return
 				joined.value = false
-				emit('error', error)
+				if (error && error.category === 'cancelled') return
+				// 子组件已通过 error 上报原始错误，只有 join() 拒绝才触发此回执。
+				emit('join-failed', {
+					callId: props.view.callId,
+					category: (error && error.category) || 'rtc-join',
+					error
+				})
 			})
 		})
 	}
@@ -666,6 +672,11 @@
 		if (state !== 0 && state !== 2 && state !== 4) return
 		emitRtcReport(state === 2 ? 'userVideoUnmuted' : 'userVideoMuted', { uid: Number(data && data.uid) })
 	}
+	function resetAccepting() {
+		accepting.value = false
+	}
+	defineExpose({ resetAccepting })
+
 	function accept() {
 		if (accepting.value) return
 		accepting.value = true
@@ -732,7 +743,11 @@
 		}
 		if (!previewHandoffPending && props.view.visible && props.view.shouldJoin) joinCall()
 	})
+	watch(() => props.view.acceptResetId, (next) => {
+		if (next) resetAccepting()
+	})
 	watch(() => props.view.callId, () => {
+		resetAccepting()
 		if (!previewHandoffPending) stopLocalPreview()
 		resetCallComponent()
 		if (props.view.visible && props.view.shouldJoin) joinCall()

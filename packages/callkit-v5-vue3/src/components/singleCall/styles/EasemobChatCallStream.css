@@ -266,15 +266,31 @@
 /* 设备切换入口：与底部控制栏处于同一视线高度 */
 .call-device-selector {
   position: absolute;
-  right: 24px;
+  right: 12px;
   bottom: 30px;
   z-index: 10;
 }
 
+.call-device-selector :deep(.device-trigger) {
+  border-radius: 10px;
+  border: 1.5px solid rgba(255, 255, 255, 0.2);
+  background: rgba(255, 255, 255, 0.15);
+  backdrop-filter: blur(10px);
+}
+
+.call-device-selector :deep(.device-trigger:hover) {
+  background: rgba(255, 255, 255, 0.25);
+}
+
 @media (max-width: 640px) {
+  .call-device-selector :deep(.device-trigger) {
+    width: 36px;
+    height: 36px;
+    border-radius: 6px;
+  }
+
   .call-device-selector {
     right: 12px;
     bottom: 20px;
   }
 }
-

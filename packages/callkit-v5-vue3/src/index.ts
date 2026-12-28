@@ -59,6 +59,7 @@ export type { UseParticipantsReturn, GroupVideoTrack } from './composables/usePa
 
 // ─── 工具与服务 ───
 export { callKitEventBus, CallKitEventBus } from './events/CallKitEventBus'
+export { callKitLogs } from './utils/logStorage'
 export { logger, LogLevel, CallKitLogger } from './utils/logger'
 export {
   registerUserInfoProvider,
