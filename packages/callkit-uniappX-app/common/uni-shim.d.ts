@@ -16,3 +16,8 @@ declare const uni: {
   getMenuButtonBoundingClientRect(): { top: number; bottom: number; left: number; right: number; width: number; height: number }
   [key: string]: any
 }
+
+declare module '*.mp3' {
+  const url: string
+  export default url
+}

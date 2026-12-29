@@ -143,6 +143,41 @@ describe('createCallKitHost', () => {
     expect(callkit.dispose).toHaveBeenCalled()
   })
 
+  it('applies host language packs to the active page and group validation', async () => {
+    const host = await createCallKitHost({
+      ...baseOptions, language: 'en-US', languagePacks: { en: { accept: 'Pick up' } }
+    })
+    const views = vi.fn()
+    uni.$on('em-callkit:view', views)
+    callUi.emit({ visible: true, callId: 'call_1' })
+    expect(host.getLanguage()).toBe('en-US')
+    expect(views.mock.calls[0][0].messages).toMatchObject({ accept: 'Pick up', hangup: 'End call' })
+    await expect(host.inviteGroupCall({ groupId: '', callType: CALL_TYPE.VIDEO_MULTI }))
+      .rejects.toThrow('A group ID is required')
+    host.setLanguage('zh-TW')
+    expect(views.mock.calls[1][0].messages.accept).toBe('接聽')
+    expect(navigateTo).toHaveBeenCalledTimes(1)
+    uni.$off('em-callkit:view', views)
+    await host.dispose()
+  })
+
+  it('纯全屏宿主切换配色保留自定义颜色与当前页面', async () => {
+    const host = await createCallKitHost({ ...baseOptions, themeMode: 'light', theme: { accentColor: '#166bea' } })
+    const views = vi.fn()
+    uni.$on('em-callkit:view', views)
+    callUi.emit({ visible: true, callId: 'call_1' })
+    const first = views.mock.calls[0][0]
+    expect(first.theme).toMatchObject({ appearance: 'light', accentColor: '#166bea' })
+    host.setThemeMode('dark')
+    expect(host.getThemeMode()).toBe('dark')
+    expect(views.mock.calls[views.mock.calls.length - 1][0]).toMatchObject({
+      pageId: first.pageId, theme: { appearance: 'dark', accentColor: '#166bea' }
+    })
+    expect(navigateTo).toHaveBeenCalledTimes(1)
+    uni.$off('em-callkit:view', views)
+    await host.dispose()
+  })
+
   it('view.visible 变 true 时导航一次，重复变更不重复导航', async () => {
     await createCallKitHost(baseOptions)
 
@@ -207,6 +242,45 @@ describe('createCallKitHost', () => {
       participantIds: ['b', 'c'],
       callType: CALL_TYPE.VIDEO_MULTI
     })
+  })
+
+  it('显式空数组不能扩大为邀请全群', async () => {
+    const client = createFakeClient()
+    mocks.init.mockReturnValue(client)
+    const host = await createCallKitHost(baseOptions)
+    await expect(host.inviteGroupCall({
+      groupId: 'g1', callType: CALL_TYPE.AUDIO_MULTI, participantIds: []
+    })).rejects.toThrow('至少选择')
+    expect(client.groupManager.getGroup).not.toHaveBeenCalled()
+    expect(callkit.core.inviteGroupCall).not.toHaveBeenCalled()
+  })
+
+  it('超过十页继续翻页，兼容仅提供游标的响应', async () => {
+    let page = 0
+    mocks.init.mockReturnValue(createFakeClient(async () => {
+      page++
+      return { items: [{ user: { userId: 'u' + page } }], cursor: page < 11 ? String(page) : '' }
+    }))
+    const host = await createCallKitHost(baseOptions)
+    const ids = await host.fetchGroupMemberIds('g1')
+    expect(ids).toHaveLength(11)
+    expect(ids[10]).toBe('u11')
+  })
+
+  it.each(['missing', 'repeat', 'endless'])('分页异常 %s 不发送部分邀请', async mode => {
+    let page = 0
+    mocks.init.mockReturnValue(createFakeClient(async () => {
+      page++
+      return {
+        items: [{ user: { userId: 'peer' } }], hasMore: true,
+        cursor: mode === 'missing' ? '' : mode === 'repeat' ? 'same' : String(page)
+      }
+    }))
+    const host = await createCallKitHost(baseOptions)
+    await expect(host.inviteGroupCall({ groupId: 'g1', callType: CALL_TYPE.VIDEO_MULTI }))
+      .rejects.toThrow('名单不完整')
+    expect(page).toBe(mode === 'missing' ? 1 : mode === 'repeat' ? 2 : 100)
+    expect(callkit.core.inviteGroupCall).not.toHaveBeenCalled()
   })
 
   it('群里没有其他成员时拒绝发起', async () => {

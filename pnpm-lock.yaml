@@ -116,6 +116,9 @@ importers:
       vitest:
         specifier: ^4.1.5
         version: 4.1.5(@types/node@24.3.0)(@vitest/coverage-v8@4.1.5)(vite@7.1.3(@types/node@24.3.0)(terser@5.47.1)(yaml@2.9.0))
+      zod:
+        specifier: ^3.25.76
+        version: 3.25.76
 
   packages/callkit-uniapp-mp-weixin:
     dependencies:
@@ -141,6 +144,9 @@ importers:
       easemob-websdk:
         specifier: ^5.0.0
         version: 5.2.0(patch_hash=5893bffd106891af20138dff52525acc96afbfc36780e90b19dae2a719a50ec9)
+      zod:
+        specifier: ^3.25.76
+        version: 3.25.76
 
   packages/callkit-v5-vue3:
     dependencies:

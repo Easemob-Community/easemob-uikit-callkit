@@ -161,12 +161,17 @@
 				</view>
 			</view>
 		</view>
+		<em-call-overlay :active="surfaceActive" />
 	</view>
 </template>
 
 <script setup lang="ts">
 	import { computed, ref } from 'vue'
-	import { onLoad } from '@dcloudio/uni-app'
+	import { onLoad, onShow, onHide } from '@dcloudio/uni-app'
+	import EmCallOverlay from '@/uni_modules/em-callkit-app-x/components/em-call-overlay/em-call-overlay.uvue'
+	const surfaceActive = ref(false)
+	onShow(() => { surfaceActive.value = true })
+	onHide(() => { surfaceActive.value = false })
 	import { CALL_TYPE, getCallKit, inviteGroupCall, loginAndCreateCallKit, primeUserProfiles, logout } from '@/common/callkit'
 
 	const appKey = ref('easemob-demo#support')

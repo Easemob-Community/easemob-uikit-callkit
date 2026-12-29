@@ -276,6 +276,26 @@ describe('createSDK5IMAdapter', () => {
     expect(onCmdMessage).not.toHaveBeenCalled()
   })
 
+  it.each([
+    [1800000060000, 60000], [1800000060, 60000], [3600, 3600000],
+    [1799999999000, 0], [1799999999, 0], [0, 0], [-1, 0], [NaN, 0]
+  ])('RTC expireAt %s 转换为剩余毫秒 %s', async (expireAt, expected) => {
+    const { client } = createMockClient()
+    const logger = vi.fn()
+    const adapter = createSDK5IMAdapter(client, undefined, logger)
+    vi.mocked(client.getRTCTokenInfo).mockResolvedValueOnce({
+      appId: 'app', channelName: 'test', rtcToken: 'secret-token', rtcUid: 123, expireAt
+    })
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(1800000000000)
+    try {
+      const result = await adapter.connection.getRTCToken('test')
+      expect(result.data?.expireIn).toBe(expected)
+      expect(JSON.stringify(logger.mock.calls)).not.toContain('secret-token')
+    } finally {
+      clock.mockRestore()
+    }
+  })
+
   it('归一化 SDK5 RTC Token', async () => {
     const { client } = createMockClient()
     const adapter = createSDK5IMAdapter(client)

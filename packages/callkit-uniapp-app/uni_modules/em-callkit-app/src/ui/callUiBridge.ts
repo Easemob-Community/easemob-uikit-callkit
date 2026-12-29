@@ -37,6 +37,9 @@ export interface GroupRtcProfileView {
 }
 
 export interface CallViewProps {
+  /** 由窗口宿主下发的本地化文案与配色。 */
+  messages?: import('./messages').CallMessages
+  theme?: Record<string, string>
   /** Host 跨页面操作失败回执，递增时释放对应按钮锁。 */
   acceptResetId?: number
   endResetId?: number
@@ -65,6 +68,8 @@ export interface CallViewProps {
   groupId: string
   /** 群名称（仅群聊且服务端下发时有值），界面优先显示它而不是"群聊通话" */
   groupName: string
+  groupAvatar?: string
+  callerId?: string
   remoteName: string
   remoteAvatar: string
   /** 群聊远端成员快照；用于渲染未入房占位，不包含本机 */
@@ -104,6 +109,7 @@ export interface CallUiBridgeOptions {
   resolveRtcAppId?: (channel: string) => Promise<string | undefined> | string | undefined
   /** 当前登录用户 ID，用于从群成员快照中排除本机 */
   localUserId?: string
+  resolveGroupAvatar?: (callId: string) => string | undefined
   /** 按 userId 查昵称头像（异步场景请自行预热缓存，桥接层保持同步） */
   resolveProfile?: (userId: string) => { nickname?: string; avatarURL?: string } | undefined
   /** component 模式通过 SDK5 补全 RTC UID 对应的 userId */
@@ -115,6 +121,8 @@ export interface CallUiBridgeOptions {
 
 export interface CallUiBridge {
   /** 返回快照副本，页面直接绑定；变更后通过 onChange 通知 */
+  loadGroupIds?(groupId: string): Promise<string[]>
+  loadInviteProfiles?(ids: string[]): Promise<import('../im/SDK5IMConnectionAdapter').UserProfile[]>
   getView(): CallViewProps
   onChange(listener: (view: CallViewProps) => void): () => void
   /** 由 Core 事件驱动；由 core-adapter 统一转发，业务不必手动调用 */
@@ -447,7 +455,13 @@ export function createCallUiBridge(options: CallUiBridgeOptions): CallUiBridge {
       if (disposed || epoch !== generation) return
       if (hasUid && userId) {
         rtcUidToUserId.set(key, userId)
-        rememberRtcProfile(uid, userId)
+        if (view.groupMode && report.type === 'userLeft') {
+          const profiles = { ...view.groupRtcProfiles }
+          delete profiles[key]
+          patch({ groupRtcProfiles: profiles })
+        } else {
+          rememberRtcProfile(uid, userId)
+        }
       }
       if (disposed || epoch !== generation) return
       core.reportRtcEvent({
@@ -624,6 +638,9 @@ export function createCallUiBridge(options: CallUiBridgeOptions): CallUiBridge {
 
   const handleEvent = (event: CallKitEvent): void => {
     if (disposed) return
+    const eventId = (event.payload as { callId?: string })?.callId
+    if (view.visible && view.callId && eventId && eventId !== view.callId &&
+        event.type !== 'incomingCall' && event.type !== 'singleCallInvited') return
     if (
       event.type === 'incomingCall' ||
       event.type === 'groupCallInit' ||
@@ -677,7 +694,9 @@ export function createCallUiBridge(options: CallUiBridgeOptions): CallUiBridge {
           shouldJoin: false,
           groupMode,
           groupId: p.groupId || '',
-          groupName: p.groupName || '',
+          groupName: p.groupName || (view.callId === p.callId ? view.groupName : '') || '',
+          groupAvatar: options.resolveGroupAvatar?.(p.callId) || '',
+          callerId: p.callerUserId,
           remoteName: p.callerInfo?.nickname || profile?.nickname || '',
           remoteAvatar: p.callerInfo?.avatarURL || profile?.avatarURL || '',
           groupWaiting: false,
@@ -1005,6 +1024,7 @@ export function createCallUiBridge(options: CallUiBridgeOptions): CallUiBridge {
 
     dispose() {
       if (disposed) return
+      if (view.visible) patch({ visible: false, ringing: false, shouldJoin: false })
       disposed = true
       pendingJoin = false
       invalidateMediaCommands()

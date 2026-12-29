@@ -87,8 +87,6 @@ function dispatch(event, data = {}) {
   })
 }
 
-if (supported) native.setEventListener(dispatch)
-
 /** 返回取消订阅函数；页面销毁时必须调用。 */
 export function on(event, callback) {
   rtcLogger.debug('API on', { event })
@@ -170,6 +168,8 @@ export async function initialize(appId, owner) {
         category: RTC_ERROR_CATEGORY.STATE
       })
     }
+    // nvue 和宿主各有独立的模块实例。只有初始化引擎的上下文可以接管原生单监听器。
+    native.setEventListener(dispatch)
     checkResult(native.createRtcEngine(normalizedAppId), 'initialize')
     initialized = true
     currentAppId = normalizedAppId

@@ -4,14 +4,22 @@
 
 本目录是**验证工程，不是第二份长期手工维护源**。CallKit 公共源码、平台 UI 和发布脚本统一维护在 `../callkit-uniapp-app`，本工程消费组包脚本同步过来的 `uni_modules/em-callkit-app-x`。
 
+## 通话语言验证
+
+示例在 `common/callkit.ts` 启用 `language: 'system'`。登录后可调用 `getCallKit()?.setLanguage('en')`，另可传 `zh-CN`、`zh-TW` 或 `system`。在通话页、来电悬浮栏、邀请面板和小窗检查文案及计时。示例登录页和业务弹窗由应用自行管理。
+
+## 通话主题验证
+
+示例默认使用深色。调用 `getCallKit()?.setThemeMode('light')` 或 `getCallKit()?.setThemeMode('dark')` 切换来电悬浮栏、小窗和邀请面板的外观。确认全屏通话保持深色，切换系统外观时插件配色不变。
+
 ## 1. 插件与依赖
 
 | 项目 | 当前配置 |
 |---|---|
-| CallKit 插件 | `em-callkit-app-x` 1.0.7 |
+| CallKit 插件 | `em-callkit-app-x` 1.0.8 |
 | RTC 插件 | `em-agora-rtc-uts-x` 1.1.1 |
 | IM SDK | `easemob-websdk` 5.x |
-| Core | `@easemob-community/callkit-core-v5` 0.1.x |
+| Core | `@easemob-community/callkit-core-v5` 0.2.1 |
 | HBuilderX / uni-app x | 5.34 或兼容的更新版本 |
 | Android | API 21 及以上 |
 | iOS | iOS 16 及以上 |
@@ -53,7 +61,7 @@ npm install
 新业务工程需要在项目根目录安装 npm 依赖（HBuilderX 只自动安装 uni_modules 依赖，不会安装 npm 包）：
 
 ```bash
-npm install "easemob-websdk@^5" "@easemob-community/callkit-core-v5@^0.2.0"
+npm install "easemob-websdk@^5" "@easemob-community/callkit-core-v5@^0.2.1"
 ```
 
 从插件市场导入 `em-callkit-app-x` 后，检查 `uni_modules.dependencies` 是否自动得到 `em-agora-rtc-uts-x`，并确认 `node_modules` 中存在 `@easemob-community/callkit-core-v5`。
@@ -116,7 +124,7 @@ const host = await createCallKitHost({
     console.log('[IM]', event.state, event.reason)
   },
   onEvent: event => {
-    console.log('[CallKit]', event.type, event.payload)
+    console.log('[CallKit]', event.type)
   }
 })
 
@@ -195,9 +203,25 @@ import EmCallStage from '@/uni_modules/em-callkit-app-x/components/em-call-stage
 - 将 `accept`、`refuse`、`hangup`、`audio-muted`、`video-muted` 等用户动作回传宿主。
 - 处理 `media-command-failed`、`rtc-event` 和页面关闭。
 - 页面卸载时移除监听并发送 `closed`。
-- 通过 `callId` 防止上一通快照污染下一通通话。
+- 通过 `callId` 和来自 `ckPage` 的 `pageId` 隔离通话和页面，保留 `group-invite` 与小窗收起事件。
 
 推荐直接复制本工程完整通话页，不要只复制组件标签。不要通过页面参数或事件总线传 Host、Core、Session 等类实例。
+
+### 前台来电栏、通话小窗与追加邀请
+
+使用 `createCallKitHost` 返回的 Host 时，只有省略 `participantIds` 才会邀请全群。显式传入空数组会报错。直接调用 Core 时必须提供非空成员列表。成员查询按游标翻页，每页请求 200 人。若游标重复、缺失或读取 100 页后仍有下一页，查询失败，避免用残缺名单发送邀请。
+
+发送追加邀请时关闭面板不会取消请求。重新打开仍能看到发送状态，失败后可以重试。
+
+[Demo 宿主](./common/callkit.ts) 已启用 `incomingCallMode: 'banner'` 和 `miniWindow.enabled`。直接使用插件时默认全屏，按需开启这两项。接入细节见 [插件说明](./uni_modules/em-callkit-app-x/readme.md) 和 [集成 Skill](./uni_modules/em-callkit-app-x/skills/em-callkit-app-x-integration/SKILL.md)。
+
+在 `pages/index/index.uvue` 根容器末尾、滚动区域外放置 `<em-call-overlay :active="surfaceActive" />`。用 `onShow` 激活，`onHide` 停用。每个可接听的业务页和 TabBar 页都需要同样的浮层。
+
+使用 `createCallKitHost` 或复用已有客户端的 `attachCallWindow`。启用小窗时，`miniWindow.createSession` 提供会话工厂，宿主管理入房、退房和媒体开关。收起与恢复只切换页面和画布。自定义导航要保留 `ckPage`，当前页没有浮层时回退到全屏。
+
+群语音和群视频入房后共用右上角人数与人像加号按钮。人数统计自己和已入房的远端成员。点击整个按钮可跨页多选、重邀未接听成员，列表排除本人及已接听或已入房成员。追加邀请沿用原 `callId`、频道和媒体类型，使用 `inviteMoreParticipants`，不要重新发起群呼。
+
+若接听后只有计时没有画面，先区分信令接通与 RTC 入房。查看 `callError` 的 `payload.type` 和 `payload.context.phase`。`prefetch` 失败时保留振铃，Core 会在入房前补取。`join` 阶段的 `rtcTokenFetchFailed` 或 `rtcUidMissing` 由宿主提示并挂断匹配的通话。通过 `logger` 查看 `[RTC] credential expiry` 的 `raw`、`format` 和 `expireIn`，再核对 `joinChannelSuccess` 与 `remoteVideoStateChanged`。避免记录 Token 和完整事件载荷。
 
 ## 9. 与主维护源同步
 
@@ -255,9 +279,16 @@ pnpm test
 pnpm build:plugins
 ```
 
-当前传统测试基线是 172 项通过、8 项既有失败。X 工程目前以 typecheck、组包校验和真机流程为主要验证手段，不要把静态检查描述为全部发布验收通过。
+1.0.8 发布时，App 插件的 305 项自动化测试全部通过。原生音视频、悬浮栏和小窗仍需在真机上验证。
 
 ## 12. 真机验收矩阵
+
+### 窗口与邀请验收
+
+- [ ] 用两个账号测试单聊语音和视频。前台来电可展开、接听或拒接，对方取消后浮层消失。
+- [ ] 全屏收起后切换业务页，拖动并恢复小窗。声音连续，静音和摄像头状态一致，挂断后摄像头释放。
+- [ ] 用第三个群成员分别验收群语音和群视频。确认右上角人数随入房变化，追加邀请沿用原频道和媒体类型，返回键只关闭选人面板。
+- [ ] 模拟凭证预取失败后补取成功、补取仍失败两种情况。后者应提示并结束当前通话，计时停止，下一通可正常发起。
 
 ### 一对一和群通话共同项
 

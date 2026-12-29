@@ -21,7 +21,17 @@
 			@joined="handleJoined" @left="handleLeft" @user-joined="handleUserJoined" @user-offline="handleUserOffline"
 			@remote-audio-state-changed="handleRemoteAudioState" @remote-video-state-changed="handleRemoteVideoState"
 			@hangup="handleHangup" @error="handleError"
-			@audio-changed="handleAudioChanged" @video-changed="handleVideoChanged" />
+			@audio-changed="handleAudioChanged" @video-changed="handleVideoChanged">
+			<template v-if="view.canInvite" #member-count="members">
+				<view class="invite-trigger" :accessibility-label="formatMessage(m.inviteLabel, members.count)" @click.stop="inviteAction('open')">
+					<view class="invite-pill">
+						<text class="invite-count">{{ formatMessage(m.count, members.count) }}</text>
+						<view class="invite-divider" />
+						<agora-call-icon name="user-plus" :size="20" />
+					</view>
+				</view>
+			</template>
+		</agora-call-group>
 
 		<!-- 一对一：接通后是插件原生双窗 UI；振铃阶段优先复用插件呼叫页，拿不到房间信息时才用下方遮罩 -->
 		<!--
@@ -33,7 +43,7 @@
 		<agora-call-one-to-one v-else-if="mediaReady && !previewReleasing" ref="call" :key="'single:' + componentKey" :app-id="view.appId"
 			:channel-name="view.channelName" :token="view.token" :uid="view.uid" :media-type="view.mediaType"
 			:theme="theme" :auto-join="false" :show-calling="!showRingingCover" :ringtone-enabled="false"
-			:calling-text="callingText" :calling-hangup-text="isIncoming ? rejectText : '取消'"
+			:calling-text="callingText" :calling-hangup-text="isIncoming ? (rejectText || m.reject) : m.cancel"
 			:call-direction="view.callDirection" :ringing="view.ringing"
 			:remote-name="view.remoteName" :remote-avatar="view.remoteAvatar"
 			:initial-audio-muted="view.audioMuted" :initial-video-muted="view.videoMuted"
@@ -50,13 +60,13 @@
 						<view class="ring-action-circle" :style="{ backgroundColor: colors.danger }">
 							<agora-call-icon name="hangup" :size="34" />
 						</view>
-						<text class="ring-action-label" :style="{ color: colors.text }">{{ isIncoming ? rejectText : '取消' }}</text>
+						<text class="ring-action-label" :style="{ color: previewActive ? '#ffffff' : colors.text }">{{ isIncoming ? (rejectText || m.reject) : m.cancel }}</text>
 					</view>
 					<view v-if="isIncoming" class="ring-action-item" @click="accept">
 						<view class="ring-action-circle" :style="{ backgroundColor: colors.accept }">
 							<agora-call-icon name="accept" :size="32" />
 						</view>
-						<text class="ring-action-label" :style="{ color: colors.text }">{{ acceptText }}</text>
+						<text class="ring-action-label" :style="{ color: previewActive ? '#ffffff' : colors.text }">{{ acceptText || m.accept }}</text>
 					</view>
 				</view>
 			</template>
@@ -71,15 +81,15 @@
 		<view v-if="showRingingCover" class="incoming-cover" :style="coverStyle">
 			<view v-if="previewActive" class="preview-body" :style="previewBodyStyle">
 				<view class="preview-pill">
-					<text class="preview-name" :style="{ color: colors.text }">{{ remoteLabel }}</text>
-					<text class="preview-hint" :style="{ color: colors.muted }">{{ hintText }}</text>
+					<text class="preview-name" :style="{ color: '#ffffff' }">{{ remoteLabel }}</text>
+					<text class="preview-hint" :style="{ color: '#ffffff' }">{{ hintText }}</text>
 				</view>
 			</view>
 			<view v-else class="cover-main" :style="coverMainStyle">
 				<view class="cover-avatar" :style="{ backgroundColor: hasRemoteAvatar ? colors.placeholder : colors.accent }">
 					<image v-if="hasRemoteAvatar" class="cover-avatar-image" :src="view.remoteAvatar"
 						mode="aspectFill" @error="remoteAvatarFailed = true" />
-					<text v-else class="cover-avatar-text" :style="{ color: colors.text }">{{ avatarInitial }}</text>
+					<text v-else class="cover-avatar-text" :style="{ color: '#ffffff' }">{{ avatarInitial }}</text>
 				</view>
 				<text class="cover-name" :style="{ color: colors.text }">{{ remoteLabel }}</text>
 				<text class="cover-hint" :style="{ color: colors.muted }">{{ hintText }}</text>
@@ -91,20 +101,20 @@
 						<view class="ring-action-circle" :style="{ backgroundColor: colors.danger }">
 							<agora-call-icon name="hangup" :size="34" />
 						</view>
-						<text class="ring-action-label" :style="{ color: colors.text }">{{ rejectText }}</text>
+						<text class="ring-action-label" :style="{ color: previewActive ? '#ffffff' : colors.text }">{{ rejectText || m.reject }}</text>
 					</view>
 					<view class="ring-action-item" @click="accept">
 						<view class="ring-action-circle" :style="{ backgroundColor: colors.accept }">
 							<agora-call-icon name="accept" :size="32" />
 						</view>
-						<text class="ring-action-label" :style="{ color: colors.text }">{{ acceptText }}</text>
+						<text class="ring-action-label" :style="{ color: previewActive ? '#ffffff' : colors.text }">{{ acceptText || m.accept }}</text>
 					</view>
 				</template>
 				<view v-else class="ring-action-item" @click="hangup">
 					<view class="ring-action-circle ring-action-circle-single" :style="{ backgroundColor: colors.danger }">
 						<agora-call-icon name="hangup" :size="34" />
 					</view>
-					<text class="ring-action-label" :style="{ color: colors.text }">取消</text>
+					<text class="ring-action-label" :style="{ color: previewActive ? '#ffffff' : colors.text }">{{ m.cancel }}</text>
 				</view>
 			</view>
 		</view>
@@ -114,7 +124,42 @@
 			<image v-if="hasRemoteAvatar" class="preview-remote-image" :src="view.remoteAvatar"
 				mode="aspectFill" @error="remoteAvatarFailed = true" />
 			<view v-else class="preview-remote-badge" :style="{ backgroundColor: colors.accent }">
-				<text class="preview-remote-text" :style="{ color: colors.text }">{{ avatarInitial }}</text>
+				<text class="preview-remote-text" :style="{ color: '#ffffff' }">{{ avatarInitial }}</text>
+			</view>
+		</view>
+		<view v-if="view.groupMode && view.invitePicker" class="invite-layer">
+			<view class="invite-shade" @click="inviteAction('close')" />
+			<view class="invite-sheet" :style="{ backgroundColor: theme.sheetBackgroundColor }">
+				<view class="invite-bar">
+					<text class="invite-title" :style="{ color: theme.sheetTextColor || theme.textColor }">{{ m.inviteTitle }}</text>
+					<text class="invite-link" :style="{ color: theme.linkColor }" @click="inviteAction('close')">{{ m.cancel }}</text>
+				</view>
+				<text v-if="view.invitePicker.loading" class="invite-message" :style="{ color: theme.sheetMutedColor || theme.mutedTextColor }">{{ m.loading }}</text>
+				<text v-else-if="view.invitePicker.error && !view.invitePicker.rows.length" class="invite-message" :style="{ color: theme.sheetMutedColor || theme.mutedTextColor }" @click="inviteAction('open')">{{ m[view.invitePicker.errorKey] || view.invitePicker.error }}</text>
+				<text v-else-if="!view.invitePicker.rows.length" class="invite-message" :style="{ color: theme.sheetMutedColor || theme.mutedTextColor }">{{ m.empty }}</text>
+				<view v-else class="invite-content">
+					<scroll-view :key="view.invitePicker.page" class="invite-list" :scroll-y="true">
+						<view v-for="member in view.invitePicker.rows" :key="member.userId" class="invite-row" @click="inviteAction('toggle', member.userId)">
+							<view class="invite-label">
+								<text class="invite-name" :style="{ color: theme.sheetTextColor || theme.textColor }" :lines="1">{{ member.name }}</text>
+								<text v-if="member.name !== member.userId" class="invite-id" :style="{ color: theme.sheetMutedColor || theme.mutedTextColor }" :lines="1">{{ member.userId }}</text>
+							</view>
+							<text v-if="member.pending" class="invite-note" :style="{ color: theme.sheetMutedColor || theme.mutedTextColor }">{{ m.invited }}</text>
+							<view class="invite-check" :class="{ 'invite-checked': member.selected }">
+								<text v-if="member.selected" class="invite-tick">✓</text>
+							</view>
+						</view>
+					</scroll-view>
+					<view v-if="view.invitePicker.pages > 1" class="invite-bar">
+						<text class="invite-link" :style="{ color: theme.linkColor }" @click="inviteAction('prev')">{{ m.previous }}</text>
+						<text class="invite-id" :style="{ color: theme.sheetMutedColor || theme.mutedTextColor }">{{ view.invitePicker.page }} / {{ view.invitePicker.pages }}</text>
+						<text class="invite-link" :style="{ color: theme.linkColor }" @click="inviteAction('next')">{{ m.next }}</text>
+					</view>
+					<text v-if="view.invitePicker.error" class="invite-error" :style="{ color: theme.sheetErrorColor || theme.errorTextColor }">{{ m[view.invitePicker.errorKey] || view.invitePicker.error }}</text>
+					<view class="invite-send" :class="{ 'invite-disabled': !view.invitePicker.count || view.invitePicker.sending }" @click="inviteAction('send')">
+						<text class="invite-send-text">{{ view.invitePicker.sending ? m.sending : formatMessage(m.invite, view.invitePicker.count) }}</text>
+					</view>
+				</view>
 			</view>
 		</view>
 	</view>
@@ -124,6 +169,7 @@
 // 显式注册而不靠 easycom：easycom 对 uni_modules 下 `.nvue` 的自动扫描在部分
 // HBuilderX 版本 / 编译缓存下会漏（表现为 Failed to resolve component），
 // 这类问题在真机上排查成本很高，直接 import 最省事。
+import { formatMessage, incomingMessage, zhCN } from '../../src/ui/messages'
 import AgoraCallOneToOne from '../agora-call-one-to-one/agora-call-one-to-one.nvue'
 import AgoraCallGroup from '../agora-call-group/agora-call-group.nvue'
 import AgoraCallIcon from '../agora-call-icon/agora-call-icon.nvue'
@@ -199,14 +245,14 @@ export default {
 		},
 		acceptText: {
 			type: String,
-			default: '接听'
+			default: ''
 		},
 		rejectText: {
 			type: String,
-			default: '拒绝'
+			default: ''
 		}
 	},
-	emits: ['accept', 'refuse', 'hangup', 'audio-changed', 'video-changed', 'media-command-failed', 'rtc-report', 'join-failed', 'error'],
+	emits: ['accept', 'refuse', 'hangup', 'audio-changed', 'video-changed', 'media-command-failed', 'rtc-report', 'join-failed', 'invite-action', 'error'],
 	data() {
 		return {
 			// 已调用过 join()，避免 watch 多次触发重复入房
@@ -237,7 +283,9 @@ export default {
 			remoteAvatarFailed: false
 		}
 	},
+	provide() { return { callMessages: () => this.m } },
 	computed: {
+		m() { return this.view.messages || zhCN },
 		componentKey() {
 			return JSON.stringify([this.view.callId, this.view.appId, this.view.channelName, this.view.uid, this.view.mediaType, this.view.groupMode])
 		},
@@ -283,12 +331,12 @@ export default {
 		 */
 		wantedRingtone() {
 			if (!this.view.visible || !this.view.ringing) return ''
-			if (this.view.callDirection === 'incoming') return this.accepting ? '' : 'incoming'
+			if (this.view.callDirection === 'incoming') return this.view.hostRinging ? '' : this.accepting ? '' : 'incoming'
 			return 'outgoing'
 		},
 		/** 点过接听之后就不再显示按钮，避免二次点击 */
 		waiting() {
-			return Boolean(this.accepting && this.isIncoming)
+			return Boolean((this.accepting || this.view.accepting) && this.isIncoming)
 		},
 		avatarInitial() {
 			const name = String(this.view.remoteName || '')
@@ -297,9 +345,9 @@ export default {
 		/** 群聊主叫等待态：现有网格不动，仅补充标题与未入房占位。 */
 		groupStageTitle() {
 			if (this.view.groupMode && this.view.callDirection === 'outgoing' && this.view.groupWaiting) {
-				return '等待接听'
+				return this.m.waiting
 			}
-			return this.view.mediaType === 'video' ? '多人音视频通话' : '多人语音通话'
+			return this.view.mediaType === 'video' ? this.m.groupVideo : this.m.groupVoice
 		},
 		pendingGroupParticipants() {
 			if (!this.view.groupMode) return []
@@ -321,7 +369,7 @@ export default {
 			// 群聊优先显示群名；没有群名就退到主叫昵称，再退到「群聊通话」
 			if (this.view.groupName) return this.view.groupName
 			if (this.view.remoteName) return this.view.remoteName
-			return this.view.groupMode ? '群聊通话' : '对方'
+			return this.view.groupMode ? this.m.group : this.m.peer
 		},
 		/** 群聊时把主叫放进副标题，避免标题被群名占满后不知道谁发起 */
 		callerHint() {
@@ -331,18 +379,12 @@ export default {
 			return name
 		},
 		hintText() {
-			if (this.waiting) return '正在接通…'
-			const type = this.view.mediaType === 'video' ? '视频' : '语音'
-			if (this.isIncoming) {
-				return this.callerHint ? `${this.callerHint} 邀请你${type}通话` : `邀请你${type}通话`
-			}
-			return '正在等待对方接受邀请…'
+			if (this.waiting) return this.m.connecting
+			return this.isIncoming ? incomingMessage(this.m, this.view.mediaType === 'video', this.callerHint) : this.m.ringing
 		},
-		/** 单聊呼叫页文案：来电展示邀请，呼出在 RTC 入房前展示等待，入房后展示接通。 */
 		callingText() {
-			const type = this.view.mediaType === 'video' ? '视频' : '语音'
-			if (this.isIncoming) return this.waiting ? '正在接通…' : `邀请你${type}通话`
-			return this.view.shouldJoin ? '正在接通…' : '正在等待对方接受邀请…'
+			if (this.isIncoming) return this.waiting ? this.m.connecting : incomingMessage(this.m, this.view.mediaType === 'video')
+			return this.view.shouldJoin ? this.m.connecting : this.m.ringing
 		},
 		colors() {
 			const theme = this.theme || {}
@@ -361,7 +403,7 @@ export default {
 		},
 		coverStyle() {
 			// 本地预览铺在遮罩下时遮罩必须透明，否则画面被整块背景挡住
-			return { backgroundColor: this.previewActive ? 'transparent' : this.colors.background }
+			return this.previewActive ? { backgroundColor: 'transparent' } : this.rootStyle
 		},
 		safeTop() {
 			try {
@@ -544,6 +586,10 @@ export default {
 		this.disposeStage()
 	},
 	methods: {
+		formatMessage,
+		inviteAction(op, userId) {
+			this.$emit('invite-action', { op, userId, callId: this.view.callId })
+		},
 		/** 主叫呼出等待：独立 owner 开本地预览，不 join 频道。 */
 		async startLocalPreview() {
 			if (this.stageDisposed || this.previewActive || this.previewStarting || this.previewHandoffPending) return
@@ -1206,4 +1252,50 @@ export default {
 	line-height: 18px;
 	text-align: center;
 }
+.invite-trigger {
+	height: 44px;
+	justify-content: center;
+	align-items: center;
+}
+.invite-pill {
+	height: 36px;
+	padding-left: 12px;
+	padding-right: 10px;
+	border-radius: 18px;
+	background-color: rgba(48, 51, 60, 0.85);
+	flex-direction: row;
+	align-items: center;
+}
+.invite-count {
+	font-size: 14px;
+	font-weight: 500;
+	color: #ffffff;
+}
+.invite-divider {
+	width: 1px;
+	height: 14px;
+	margin-left: 8px;
+	margin-right: 8px;
+	background-color: rgba(255, 255, 255, 0.24);
+}
+.invite-layer { position: absolute; top: 0; bottom: 0; left: 0; right: 0; z-index: 30; justify-content: flex-end; }
+.invite-shade { position: absolute; top: 0; bottom: 0; left: 0; right: 0; background-color: rgba(0,0,0,0.52); }
+.invite-sheet { background-color: #1b1e25; border-top-left-radius: 20px; border-top-right-radius: 20px; padding: 10px 20px 32px; }
+.invite-bar { flex-direction: row; justify-content: space-between; align-items: center; height: 46px; }
+.invite-title { color: #ffffff; font-size: 18px; font-weight: bold; }
+.invite-link { color: #97b5ff; font-size: 15px; line-height: 44px; }
+.invite-message { color: #c5c8d1; font-size: 15px; text-align: center; line-height: 22px; margin-top: 26px; margin-bottom: 26px; }
+.invite-list { height: 360rpx; }
+.invite-row { flex-direction: row; align-items: center; height: 56px; }
+.invite-label { flex: 1; }
+.invite-name { color: #ffffff; font-size: 16px; text-overflow: ellipsis; }
+.invite-id { color: #aeb4c2; font-size: 12px; text-overflow: ellipsis; }
+.invite-note { color: #aeb4c2; font-size: 13px; margin-right: 10px; }
+.invite-check { width: 22px; height: 22px; border-radius: 11px; border-width: 1px; border-color: #9399a7; align-items: center; justify-content: center; }
+.invite-checked { background-color: #416ff4; border-color: #416ff4; }
+.invite-tick { color: #ffffff; font-size: 15px; }
+.invite-error { color: #ff908d; font-size: 14px; text-align: center; }
+.invite-send { margin-top: 12px; height: 46px; border-radius: 12px; background-color: #416ff4; align-items: center; justify-content: center; }
+.invite-disabled { opacity: 0.45; }
+.invite-send-text { color: #ffffff; font-size: 16px; }
 </style>

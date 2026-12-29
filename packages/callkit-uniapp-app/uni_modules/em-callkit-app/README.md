@@ -2,6 +2,45 @@
 
 环信 CallKit 的 UniApp Android/iOS 适配插件，基于 `easemob-websdk 5.x` 和 `em-agora-rtc-uts`。
 
+## 通话语言
+
+插件默认使用简体中文。传入 `language: 'system'` 后，插件读取设备语言，监听运行时语言变化，并在回到前台时重新读取。也可固定为 `zh-CN`、`zh-TW` 或 `en`。`zh-Hant`、港澳台地区的繁体中文和英语地区变体会匹配对应语言包。没有匹配语言时回退到简体中文。
+
+```ts
+const host = await createCallKitHost({
+  appKey, userId, token,
+  language: 'system',
+  languagePacks: {
+    en: { accept: 'Pick up', invite: 'Invite ({count})' },
+    'zh-TW': { groupIncomingVoice: '{name} 邀請你加入群組語音通話' }
+  }
+})
+```
+
+通话中可调用 `host.setLanguage('en')` 切换，调用 `host.setLanguage('system')` 恢复跟随。`host.getLanguage()` 返回当前配置，例如 `system`。切换只影响 CallKit，设置随宿主实例释放。复用现有 IM 连接时向 `attachCallKitToClient` 传入相同选项，调用模板中的 `setCallLanguage`。
+
+`languagePacks` 支持自定义语言代码和部分覆盖。优先使用地区包，其次是基础语言包，最后使用匹配的内置文案。完整键名见 `src/ui/messages.ts` 的 `CallMessages`，请保留 `{name}` 和 `{count}` 占位符。显式传给组件的 `acceptText`、`rejectText` 优先级最高。昵称、群名、业务自绘内容和 SDK 原始错误不参与翻译。
+
+升级时合并 `skills/em-callkit-app-integration/templates/call.nvue`，自建页面请将包含 `messages` 的完整 `view` 传给 `em-call-stage`。已有的语言包与 `themeMode` 可独立组合。
+
+## 通话主题
+
+`themeMode` 仅支持 `dark`（默认）和 `light`，控制来电悬浮栏、通话小窗和邀请面板。一对一和群通话全屏页默认保持深色。
+
+```ts
+const host = await createCallKitHost({
+  appKey, userId, token,
+  themeMode: 'dark',
+  theme: { accentColor: '#345edf' } // 可选，优先于浅色和深色预设
+})
+```
+
+升级时请移除旧的 `themeMode` 系统跟随配置，或指定固定主题。语言配置保持独立。
+
+通话中可调用 `host.setThemeMode('light')`，调用 `host.setThemeMode('dark')` 恢复深色。`host.getThemeMode()` 返回配置模式。复用已有 IM 连接时，向 `attachCallKitToClient` 传相同选项，使用模板的 `setCallThemeMode` 切换。
+
+升级时请同步合并 `skills/em-callkit-app-integration/templates/call.nvue` 到通话页。自建页面需将 `view.theme` 传给 `em-call-stage` 的 `theme` 属性，并根据 `view.theme.surfaceAppearance || view.theme.appearance` 调整状态栏。保留旧页写死的颜色会覆盖动态配色。
+
 ## 平台
 
 - Android / iOS App
@@ -33,7 +72,7 @@ npm 依赖（标准 `dependencies` / `peerDependencies`）不在 HBuilderX 的�
 2. 在宿主项目根目录安装 npm 依赖（HBuilderX 不会自动安装 npm 包）：
 
 ```bash
-npm install "easemob-websdk@^5" "@easemob-community/callkit-core-v5@^0.2.0"
+npm install "easemob-websdk@^5" "@easemob-community/callkit-core-v5@^0.2.1"
 ```
 
 3. 确认目录结构如下，且没有同时安装另一套 RTC 原生插件：
@@ -47,13 +86,14 @@ uni_modules/
 4. 在 `pages.json` 注册 `/pages/call/call`，可复制验证工程的 `pages/call/call.nvue`。
 5. 制作包含 Agora RTC 的自定义基座或正式安装包。RTC 插件升级后必须重新制作基座。
 
-当前发布清单版本为 1.0.7，配套验证的 RTC Release 为 1.1.1。后续升级以插件市场和 GitHub Release 的实际版本为准。
+当前发布清单版本为 1.0.8，配套验证的 RTC 插件为 1.1.2。后续升级以插件市场和 GitHub Release 的实际版本为准。
 
 ## 快速接入（推荐）
 
-一个函数搞定「建 IM 连接 → 登录 → 创建 CallKit → 挂通话页中继 → 来电导航」：
+使用独立 Host 管理 IM 登录、通话中继和导航。
 
 ```ts
+import { CALL_TYPE } from '@easemob-community/callkit-core-v5'
 import { createCallKitHost } from '@/uni_modules/em-callkit-app'
 
 const host = await createCallKitHost({
@@ -63,20 +103,20 @@ const host = await createCallKitHost({
   callPageUrl: '/pages/call/call'
 })
 
-// 单聊
-await host.inviteCall({ calleeUserId: 'user002', callType: 1 })
-// 群聊：推荐只传用户勾选的成员；省略 participantIds 才会邀请全群（排除自己）
-await host.inviteGroupCall({
+// 分别绑定到单聊视频、群视频和退出登录操作
+const startVideo = () => host.inviteCall({
+  calleeUserId: 'user002',
+  callType: CALL_TYPE.VIDEO_1V1
+})
+const startGroupVideo = () => host.inviteGroupCall({
   groupId: 'group_001',
   participantIds: ['user003', 'user004'],
-  callType: 2
+  callType: CALL_TYPE.VIDEO_MULTI
 })
-
-// 退出时
-await host.dispose()
+const beforeLogout = () => host.dispose()
 ```
 
-内部固定 `rtcOwnership: 'component'`，宿主不需要创建 `RtcCallSession`，也不用自己写导航。
+Host 固定使用 `rtcOwnership: 'component'` 并自动导航。默认全屏模式由组件管理 RTC。启用小窗时，通过 `miniWindow.createSession` 提供会话工厂。
 
 | 选项 | 说明 |
 |---|---|
@@ -100,32 +140,27 @@ await host.dispose()
    mkdir -p .agents/skills && cp -R uni_modules/em-callkit-app/skills/em-callkit-app-integration .agents/skills/
    ```
 
-## 自己管 IM 连接（进阶）
+## 复用已有 IM 连接
 
-如果你已经在别处初始化了 `ChatClient`，直接用底层 API：
+已有登录态时，将 [已有 IM 模板](./skills/em-callkit-app-integration/templates/host-existing-client.ts) 复制到业务工程的 `common/host-existing-client.ts`。在现有 IM 初始化处注册 `ChatManager`，群成员选择需要 `GroupManager`，读取用户资料需要 `UserInfoManager`。
 
 ```ts
-import { ChatClient } from 'easemob-websdk'
-import { ChatManager } from 'easemob-websdk/managers/chat'
-import { UserInfoManager } from 'easemob-websdk/managers/user-info'
-import { GroupManager } from 'easemob-websdk/managers/group'
-import { createUniappAppCallKit } from '@/uni_modules/em-callkit-app'
+import { attachCallKitToClient, detachCallKit } from '@/common/host-existing-client'
 
-const client = ChatClient.init({
-  appKey: 'org#app',
-  managers: [ChatManager, UserInfoManager, GroupManager]
-})
-
-await client.login({ userId, token })
-
-const callkit = createUniappAppCallKit({
+const kit = await attachCallKitToClient({
   client,
-  rtcOwnership: 'component',
-  userProfile: { userId, nickname }
+  currentUser: { userId, nickname },
+  callPageUrl: '/pages/call/call',
+  // ...windowOptions
 })
+
+// 在业务退出登录或切换账号前调用
+async function beforeLogout() {
+  await detachCallKit()
+}
 ```
 
-此时通话页中继（`attachCallStageHost`）和导航需要你自己挂，参考 `createCallKitHost` 的实现。
+模板调用 `createUniappAppCallKit` 并指定 `rtcOwnership: 'component'`，随后只挂载一次 `attachCallWindow`。它负责页面导航、事件中继和窗口切换。`detachCallKit()` 先销毁窗口，再释放 CallKit，IM 登出仍由业务负责。
 
 ## RTC 所有权：两种模式二选一
 
@@ -155,51 +190,17 @@ const callkit = createUniappAppCallKit({
 })
 ```
 
-页面接入只有一种方式：**宿主推数据、页面发动作**。
+使用 [完整通话页模板](./skills/em-callkit-app-integration/templates/call.nvue)。`.nvue` 与 `.vue` 的 JS 上下文独立，事件桥只传递可序列化快照和动作。Host、Core 和 RTC 会话保留在各自的上下文中。
 
-原因：nvue 页面跑在原生渲染引擎的独立 JS 上下文里，**与 vue 页面的模块单例不共享**——
-在 `index.vue` 里创建的 `callkit`，到 `call.nvue` 里 `getCallKit()` 一定是 `null`，
-`globalData` / `vuex` 也只能过 JSON 可序列化的数据（函数、类实例过不去）。
-视频又必须用 nvue 渲染，所以只能走事件总线。
+从路由参数 `ckPage` 取得 `pageId`，先订阅 `em-callkit:view`，再通过 `em-callkit:action` 发送 `{ type: 'ready', pageId }`。只处理匹配的页面快照。绑定当前 `callId` 后，接听、挂断、媒体操作和 `closed` 都携带 `callId` 与 `pageId`。卸载时移除监听并只上报一次 `closed`。
 
-```ts
-// 登录成功后执行一次，logout 时调用返回的函数
-const off = attachCallStageHost({
-  callUi: callkit.callUi,
-  core: callkit.core,
-  onClosed: () => markCallPageClosed() // 复位「已经在通话页」的标记
-})
-```
-
-页面侧：
-
-```vue
-<em-call-stage :view="view" :theme="theme"
-  @accept="send('accept')" @refuse="send('refuse')" @hangup="send('hangup')" />
-```
-
-```js
-onLoad() {
-  uni.$on('em-callkit:view', this.handleView)
-  uni.$emit('em-callkit:action', { type: 'ready' }) // 页面可能晚于事件创建，主动要一次快照
-},
-onUnload() {
-  uni.$off('em-callkit:view', this.handleView)
-  uni.$emit('em-callkit:action', { type: 'closed' })
-},
-send(type) {
-  uni.$emit('em-callkit:action', { type })
-}
-```
-
-动作协议：`ready`、`accept`、`refuse`、`hangup`、`audio-muted`、`video-muted`、`closed`。
-事件名常量在 `src/ui/callStageHost.ts`（nvue 不支持 TS，页面里直接写字符串，保持一致即可）。
+保留 `@invite-action="sendAction('group-invite', $event)"`。系统返回时优先关闭选人面板，接听处理中拦截返回。允许收起且已配置 `backToMinimize` 时进入小窗，其余场景交给宿主处理 `back`。保留模板中的 `collapse` 和 `cancel-collapse` 处理，避免把收起误判成挂断。
 
 要点：
 
 - `autoJoin` 恒为 `false`，入房由 `view.shouldJoin` 驱动，组件内部调 `ref.join()`。
-- 被叫 `incomingCall` 时四个必填参数（`appId/channelName/token/uid`）已就绪，可以直接渲染并振铃。
-- 主叫 `singleCallInvited` 时还没有 uid/token，不能入房；主叫拨出时会自动向宿主 SDK
+- 被叫收到 `incomingCall` 即可振铃。凭证可能仍未就绪，等 `shouldJoinRtc` 下发有效入房参数。
+- 主叫收到 `singleCallInvited` 时先等待接听。主叫拨出时会自动向宿主 SDK
   `getRTCTokenInfo()` 取 appId（与 Core 拉 token 同源），用独立 preview owner 先
   `startPreview` 展示本地画面（微信式“自己预览 + 等待接听”），接听后把引擎交棒给会话；
   该接口不可用时才退回「正在呼叫」遮罩，等 `shouldJoinRtc` 再渲染组件。
@@ -228,7 +229,7 @@ send(type) {
 | `groupColumns` | 群聊网格最大列数（1~4，默认 3；1~4 人平铺自适应最多 2 列，5 人起按本列数排列） |
 | `acceptText` / `rejectText` | 操作条文案 |
 
-事件：`accept`、`refuse`、`hangup`、`audio-changed`、`video-changed`、`error`、`closed`。
+事件：`accept`、`refuse`、`hangup`、`audio-changed`、`video-changed`、`invite-action`、`rtc-report`、`join-failed`、`media-command-failed`、`error`。`closed` 由通话页在卸载时上报。
 
 > `em-call-stage` 对本插件内置的 `agora-call-one-to-one` / `agora-call-group` 采用**显式 import**，
 > 不再依赖 easycom 对 `uni_modules` 下 `.nvue` 的自动扫描——后者在部分 HBuilderX
@@ -257,14 +258,14 @@ await callkit.core.inviteGroupCall({
 - **群名显示**：`view.groupName` 优先，没有则退到主叫昵称，再退到「群聊通话」。
 - **成员昵称**：依赖 `resolveProfile` 同步查缓存，异步来源请先 `fetchUserInfoById` 预热。
 
-示例工程 `pages/index` 有现成入口：填群 ID 点「群语音 / 群视频」，会自动 `groupManager.getGroup(id).getMembers()` 拉全部成员（排除自己）后邀请。
+示例工程 `pages/index` 有现成入口：填群 ID 点「群语音 / 群视频」，先拉取成员，再按勾选名单发起邀请。
 
 > 群聊铃音与单聊一致：`em-call-stage` 自己播 `incoming.mp3` / `outgoing.mp3`，
 > 因为 `agora-call-group` 没有振铃实现，主叫阶段 `agora-call-one-to-one` 也还没渲染。
 
 ## 可运行示例
 
-`packages/callkit-uniapp-app` 本身就是可运行的 HBuilderX 工程（`App.vue` / `pages.json` / `pages/index` / `pages/call`），演示「登录 → 单聊外呼 / 群聊外呼 → 来电自动进通话页 → 挂断返回」全流程，可直接对照抄 `common/callkit.ts` 的接入方式。
+`packages/callkit-uniapp-app` 本身就是可运行的 HBuilderX 工程（`App.vue` / `pages.json` / `pages/index` / `pages/call`），演示「登录 → 单聊外呼 / 群聊外呼 → 前台来电栏 → 接听 → 收起和恢复 → 挂断返回」全流程，可直接对照抄 `common/callkit.ts` 的接入方式。
 
 `uni_modules/em-agora-rtc-uts` 是 UTS 原生插件，**必须打自定义调试基座**；标准基座会报 `Agora RTC 4.x not found` 并导致通话页白屏。
 
@@ -357,10 +358,77 @@ pnpm build:plugins
 
 ## 通话失败处理
 
-从 1.0.7 开始需配套 CallKit Core V5 0.2.0 或兼容更新版本。发起单聊、群聊时请捕获 Promise 异常。凭证无效时不发送邀请，被叫获取凭证失败会回复拒接。没有服务端 App ID 时请提供 `defaultRtcAppId`。
+从 1.0.7 开始需配套 CallKit Core V5 0.2.0 或兼容更新版本。发起单聊、群聊时请捕获 Promise 异常。预取凭证失败仍可发送邀请或接听。Core 在入房前重试，若再次失败，宿主会提示用户并挂断匹配的通话。没有服务端 App ID 时请提供 `defaultRtcAppId`。
 
-- `createCallKitHost` 和 `attachCallStageHost` 支持 `onAcceptFailed(callId, error)` 和 `onEndFailed(callId, error)`。接听失败保留原振铃期限，结束信令发送失败仍会在本地结束，请以通话状态决定是否退场。
+SDK5 适配层优先按毫秒时间戳解析 `expireAt`，兼容 10 位秒级时间戳和 1 至 604800 秒的相对有效期。零值、负值、格式异常和已过期的时间戳均视为无效。通过 `logger` 查看 `[RTC] credential expiry` 中的原值、解析方式和剩余毫秒数，以及入房、连接状态和远端视频状态。这些诊断字段不包含 Token。
+
+- `createCallKitHost` 和 `attachCallWindow` 支持 `onAcceptFailed(callId, error)` 和 `onEndFailed(callId, error)`。接听失败保留原振铃期限，结束信令发送失败仍会在本地结束，请以通话状态决定是否退场。
 - 页面应原样转交通话快照。接听失败后组件根据 `acceptResetId` 自动恢复，自定义页面也可调用通话舞台的 `resetAccepting()`。如果页面维护结束按钮锁，请在 `endResetId` 变化时释放。
 - 监听 `@join-failed` 获取 `{ callId, category, error }`，仅对仍匹配的通话处理。权限失败为 `permission`，鉴权失败为 `auth`，Token 过期或无效可进一步检查 `error.code`（109、110）或 `error.reason`（8、9）。主动取消不触发此事件。
 - 通用 `error` 用于诊断，视频绑定错误可看 `error.operation`（`bindVideo`、`unbindVideo`）。媒体控制失败可监听 `media-command-failed`。避免在通用错误和入房失败两个回调里重复挂断。
 - 不同 RTC UID 并行查询，同一 UID 的事件按顺序上报。查询超过 3 秒时先上报 UID，后续事件可重新查询。
+
+## 群语音和群视频通话中邀请成员
+
+使用 `createCallKitHost` 返回的 Host 时，只有省略 `participantIds` 才会邀请全群。显式传入空数组会报错。直接调用 Core 时必须提供非空成员列表。成员查询按游标翻页，每页请求 200 人。若游标重复、缺失或读取 100 页后仍有下一页，查询失败，避免用残缺名单发送邀请。
+
+发送追加邀请时关闭面板不会取消请求。重新打开仍能看到发送状态，失败后可以重试。
+
+入房后点击右上角带有人数和人像加号的按钮，选择群成员并点击「邀请」。可跨页多选，也可以再次邀请尚未接听的成员。已接听、已入房的成员和自己不会出现在选项中。按系统返回键先关闭选人面板，当前通话继续。
+
+使用 `createCallKitHost` 时已注册 `GroupManager`。复用已有 IM 客户端时请注册 `GroupManager`，并使用 `attachCallWindow` 统一管理通话窗口。升级已有通话页时，请同步本插件 `skills` 下的通话页模板，特别是舞台的 `@invite-action="sendAction('group-invite', $event)"` 以及 `onBackPress` 中对 `view.invitePicker` 的处理。
+
+## 前台来电栏和通话小窗
+
+两个功能可独立开启。默认全屏来电，关闭小窗。请先更新通话页为本插件 `skills` 下的 `call.nvue` 模板，再把以下选项传给 `createCallKitHost` 或已有 IM 模板的 `attachCallKitToClient`。
+
+```ts
+import { RtcCallSession } from '@/uni_modules/em-agora-rtc-uts/session'
+const incomingRingtone = plus.io.convertLocalFileSystemURL('_www/uni_modules/em-callkit-app/static/ringtones/incoming.mp3')
+
+const windowOptions = {
+  incomingCallMode: 'banner' as const,
+  incomingRingtone,
+  miniWindow: {
+    enabled: true,
+    createSession: () => new RtcCallSession(),
+    draggable: true,
+    snapToEdge: true,
+    backToMinimize: true,
+    defaultPosition: 'top-right' as const
+  }
+}
+```
+
+使用 `rtcOwnership: 'component'`。已有 IM 模板通过 `attachCallWindow` 统一导航和中继，不要再挂一份 `attachCallStageHost` 或 RTC Adapter。自定义 `onNavigate(url)` 必须保留 `ckPage` 查询参数，导航失败时抛错或返回拒绝的 Promise。退出账号前先销毁窗口宿主。
+
+每个业务页和 TabBar 页在 `pages.json` 的 `style.app-plus.subNVues` 注册一个独立子窗。复制 `skills` 下的 `overlay.nvue` 模板，按页面替换子窗 ID 和路径。模板、配置与注册函数的 ID 必须一致。示例使用自定义导航栏。
+
+```json
+[{
+  "id": "call-overlay-index",
+  "path": "pages/call/overlay",
+  "style": { "position": "absolute", "width": "1px", "height": "1px", "background": "transparent" }
+}]
+```
+
+```ts
+import { onShow, onHide, onUnload } from '@dcloudio/uni-app'
+import { registerCallSurface } from '@/uni_modules/em-callkit-app'
+const surface = registerCallSurface('call-overlay-index')
+onShow(surface.show)
+onHide(surface.hide)
+onUnload(surface.dispose)
+```
+
+**传统端小窗需使用 `em-agora-rtc-uts` 1.1.2 或更高版本。** 1.1.2 将原生事件监听注册移至引擎初始化阶段，修复小窗恢复全屏时页面可能覆盖宿主监听的问题。从 1.1.1 升级仅涉及 JS，无需重新制作基座。
+
+点来电栏主体展开全屏，点红绿按钮拒接或接听。接通后点左上角缩小，拖动小窗松手吸边，点按恢复。宿主可调用 `minimize()`、`restore()`、`getWindowMode()`。当前页没有可用浮层时回退到全屏。小窗需要 `createSession`，会话在首次入房时创建，收起时仅解绑画布。群视频优先显示选中且有画面的远端成员，Core 提供发言状态时优先发言者，否则保持现有可用画面。绑定失败可点头像恢复全屏。仅支持应用内前台，未接入锁屏通知或系统画中画。
+
+### 小窗模式的会话管理
+
+启用小窗后，宿主负责入退房、媒体命令、应用前后台预览切换和资源释放。单聊视频外呼先等待全屏页完成本地预览交接。收起或恢复页面只切换画布与事件订阅。挂断会立即锁定窗口操作，信令发送不依赖退房回执。短暂重连会显示“重连中”，RTC 明确报告连接失败时宿主结束本次通话。开启视频后预览失败会关闭采集，若关闭也失败则结束通话。
+
+业务已具备声量检测时，可提供 `miniWindow.subscribeActiveSpeaker(callId, update)`。使用 `update(远端RTC数字UID)` 通知发言者，传 0 清空，函数应返回退订方法。选中的可用远端画面优先。发言者切换间隔至少 3 秒，当前画面不可用时立即重选。当前配套 RTC 插件没有提供音量事件，未接入该选项时依赖 Core 已有状态和稳定画面兜底。
+
+当前页没有可用浮层时，宿主会尝试打开全屏页，连续导航失败最多尝试 3 次。可通过 `onNavigationFailed(error, callId)` 记录异常或提供业务恢复入口。页面再次显示后可重新尝试。画布解绑失败会有限重试，仍失败时保留可点击的小窗。

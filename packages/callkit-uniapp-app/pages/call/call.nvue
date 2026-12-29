@@ -1,30 +1,38 @@
 <template>
-	<view class="page">
+	<view class="page" :style="{ backgroundColor: theme.backgroundColor }">
 		<!--
 			通话页只吃数据、不碰实例。
 			nvue 页面与 vue 页面处于两个 JS 上下文，`getCallKit()` 在这里永远是 null，
 			所以状态由宿主通过 uni.$emit('em-callkit:view') 推送，动作原路回传。
 		-->
-		<view v-if="view.visible" class="stage-wrap" :style="stageStyle">
+		<view v-if="view.visible && !shrinking" class="stage-wrap" :style="stageStyle">
 			<em-call-stage :view="view" :theme="theme" @accept="onAccept" @refuse="onRefuse" @hangup="onHangup"
 				@audio-changed="onAudioChanged" @video-changed="onVideoChanged" @media-command-failed="onMediaCommandFailed"
-				@rtc-report="onRtcReport" @join-failed="onJoinFailed" @error="onError" />
+				@invite-action="sendAction('group-invite', $event)" @rtc-report="onRtcReport" @join-failed="onJoinFailed" @error="onError" />
+			<view v-if="view.canMinimize" class="minimize" :style="minimizeStyle"
+				:accessibility-label="m.minimize" @click.stop="minimize">
+				<view class="minimize-disc">
+					<agora-call-icon name="collapse" :size="20" />
+				</view>
+			</view>
 		</view>
 
 		<!-- 兜底：直接进来 / 宿主没推快照时不再白屏 -->
 		<view v-else class="fallback">
-			<text class="fallback-title">{{ failure ? '通话页无法打开' : '正在准备通话…' }}</text>
-			<text v-if="failure" class="fallback-tip">{{ failure }}</text>
-			<view v-if="failure" class="fallback-btn" @click="goBack">
-				<text class="fallback-btn-text">返回</text>
+			<text class="fallback-title" :style="{ color: theme.textColor }">{{ failure ? m.pageError : m.preparing }}</text>
+			<text v-if="failure" class="fallback-tip" :style="{ color: theme.mutedTextColor }">{{ failure }}</text>
+			<view v-if="failure" class="fallback-btn" :style="{ backgroundColor: theme.accentColor }" @click="goBack">
+				<text class="fallback-btn-text">{{ m.back }}</text>
 			</view>
 		</view>
 	</view>
 </template>
 
 <script>
-// 与 src/ui/callStageHost.ts 的常量保持一致（nvue 不支持 TS，无法 import 那份源码）
+// 与 src/ui/callStageHost.ts 的常量保持一致
+import { resolveMessages, systemLanguage } from '@/uni_modules/em-callkit-app/src/ui/language'
 import EmCallStage from '@/uni_modules/em-callkit-app/components/em-call-stage/em-call-stage.nvue'
+import AgoraCallIcon from '@/uni_modules/em-callkit-app/components/agora-call-icon/agora-call-icon.nvue'
 
 const VIEW_EVENT = 'em-callkit:view'
 const ACTION_EVENT = 'em-callkit:action'
@@ -59,46 +67,66 @@ function emptyView() {
 }
 
 export default {
-	components: { EmCallStage },
+	components: { EmCallStage, AgoraCallIcon },
+	provide() { return { windowInfo: () => this.view.windowSession } },
 	data() {
 		return {
 			view: emptyView(),
 			failure: '',
 			// em-agora-rtc-uts 插件内部不处理状态栏，需要宿主让出这一段，否则顶部状态文字会被压
 			safeTop: 0,
+			topInset: 0,
 			pageCallId: '',
+			pageId: '',
+			shrinking: false,
 			closing: false,
 			ending: false,
 			closedReported: false,
 			readyTimer: null,
-			theme: {
-				backgroundColor: '#0b0b0f',
-				textColor: '#ffffff',
-				mutedTextColor: 'rgba(255, 255, 255, 0.72)',
-				accentColor: '#4d7cfe',
-				dangerColor: '#ff3b30',
-				placeholderBackgroundColor: '#1b1e25'
-			}
+			previousStatusBar: 'dark'
 		}
 	},
 	computed: {
+		m() { return this.view.messages || resolveMessages(systemLanguage()) },
+		theme() {
+			return this.view.theme || { backgroundColor: '#0b0b0f', textColor: '#ffffff', mutedTextColor: '#b9bac1', accentColor: '#4d7cfe' }
+		},
+		singleVideo() {
+			return !this.view.groupMode && this.view.mediaType === 'video'
+		},
 		stageStyle() {
-			return { paddingTop: this.safeTop + 'px' }
+			// 单聊顶栏已包含安全区，仅在设备未提供顶部 inset 时补状态栏高度。
+			return { paddingTop: (!this.view.groupMode && !this.topInset ? this.safeTop : 0) + 'px' }
+		},
+		minimizeStyle() {
+			// 44px 按钮分别居中于单聊 56px 和群聊 52px 顶栏。
+			const top = this.view.groupMode ? this.topInset + 4 : (this.topInset || this.safeTop) + 6
+			return { top: top + 'px' }
+		},
+		statusBarStyle() {
+			return this.singleVideo || (this.theme.surfaceAppearance || this.theme.appearance) !== 'light' ? 'light' : 'dark'
 		}
 	},
 	watch: {
+		statusBarStyle(value) {
+			// #ifdef APP-PLUS
+			if (!this.closing) plus.navigator.setStatusBarStyle(value)
+			// #endif
+		},
 		'view.visible'(next) {
 			if (!next) this.finish()
 		}
 	},
-	onLoad() {
-		// 通话页是深色背景：状态栏用白字，否则深色底上的黑字看不见
+	onLoad(query) {
+		this.pageId = (query && query.ckPage) || ''
 		// #ifdef APP-PLUS
+		this.previousStatusBar = plus.navigator.getStatusBarStyle() || 'dark'
 		plus.navigator.setStatusBarStyle('light')
 		// #endif
 		try {
 			const info = uni.getSystemInfoSync()
 			this.safeTop = Number(info && info.statusBarHeight) || 0
+			this.topInset = Number(info && info.safeAreaInsets && info.safeAreaInsets.top) || 0
 		} catch (error) {
 			this.safeTop = 0
 		}
@@ -110,14 +138,20 @@ export default {
 		// 3 秒还没收到快照，说明宿主没挂中继（attachCallStageHost）
 		this.readyTimer = setTimeout(() => {
 			if (!this.view.visible && !this.failure) {
-				this.failure = '宿主未推送通话数据，请确认已调用 attachCallStageHost 并完成登录'
+				this.failure = this.m.noData
 			}
 		}, 3000)
 	},
 	onBackPress() {
-		if (!this.view.visible) return false
+		if (this.closing || this.shrinking || !this.view.visible) return false
+		if (this.view.accepting) return true
+		if (this.view.invitePicker) {
+			this.sendAction('group-invite', { op: 'close' })
+			return true
+		}
 		// The host decides refusal versus hangup for this page's call only.
-		this.endCall('back')
+		if (this.view.canMinimize && this.view.backToMinimize) this.minimize()
+		else this.endCall('back')
 		return true
 	},
 	onUnload() {
@@ -127,12 +161,27 @@ export default {
 		this.closing = true
 		this.reportClosed()
 		// #ifdef APP-PLUS
-		plus.navigator.setStatusBarStyle('dark')
+		plus.navigator.setStatusBarStyle(this.previousStatusBar)
 		// #endif
 	},
 	methods: {
+		minimize() {
+			if (!this.view.canMinimize || this.ending || this.shrinking) return
+			uni.$emit('em-callkit:window', { type: 'minimize', pageId: this.pageId, callId: this.pageCallId })
+		},
 		handleView(next) {
 			if (this.closing || !next || typeof next !== 'object') return
+			if (this.pageId && next.pageId !== this.pageId) return
+			if (next.expired) { this.finish(); return }
+			if (this.shrinking) return
+			if (next.collapse && this.pageId && next.callId === this.pageCallId) {
+				this.shrinking = true
+				this.$nextTick(() => uni.navigateBack({ fail: () => {
+					this.shrinking = false
+					uni.$emit('em-callkit:window', { type: 'cancel-collapse', pageId: this.pageId, callId: this.pageCallId })
+				} }))
+				return
+			}
 			if (this.pageCallId) {
 				if (next.callId && next.callId !== this.pageCallId) return
 				if (next.visible && next.callId !== this.pageCallId) return
@@ -152,13 +201,13 @@ export default {
 		},
 		sendAction(type, payload = {}) {
 			if (type === 'ready') {
-				if (!this.closing) uni.$emit(ACTION_EVENT, { type })
+				if (!this.closing) uni.$emit(ACTION_EVENT, { type, pageId: this.pageId })
 				return
 			}
 			if (!this.pageCallId || (payload.callId && payload.callId !== this.pageCallId)) return
 			if (type !== 'closed' && (this.closing || this.ending)) return
 			if (type === 'refuse' || type === 'hangup' || type === 'back') this.ending = true
-			uni.$emit(ACTION_EVENT, { ...payload, type, callId: this.pageCallId })
+			uni.$emit(ACTION_EVENT, { ...payload, type, pageId: this.pageId, callId: this.pageCallId })
 		},
 		endCall(type, payload = {}) {
 			if (this.closing || this.ending || !this.pageCallId || (payload.callId && payload.callId !== this.pageCallId)) return
@@ -235,6 +284,24 @@ export default {
 </script>
 
 <style>
+.minimize {
+	z-index: 50;
+	position: absolute;
+	left: 12px;
+	width: 44px;
+	height: 44px;
+	align-items: center;
+	justify-content: center;
+}
+.minimize-disc {
+	width: 36px;
+	height: 36px;
+	border-radius: 18px;
+	background-color: rgba(48, 51, 60, 0.85);
+	align-items: center;
+	justify-content: center;
+}
+
 /*
  * nvue 里 view 默认就是 flex column，但父级必须是 flex 容器，
  * 子级的 flex: 1 才会撑满整屏，否则插件 UI 会塌到屏幕上方一小块。

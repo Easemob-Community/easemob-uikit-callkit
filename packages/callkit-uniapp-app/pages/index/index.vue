@@ -167,6 +167,13 @@
 </template>
 
 <script setup>
+import { onShow, onHide, onUnload } from '@dcloudio/uni-app'
+import { registerCallSurface } from '@/uni_modules/em-callkit-app'
+const surface = registerCallSurface('call-overlay-index')
+onShow(surface.show)
+onHide(surface.hide)
+onUnload(surface.dispose)
+
 import { computed, ref } from 'vue'
 import { CALL_TYPE, getCallKit, inviteGroupCall, loginAndCreateCallKit, primeUserProfiles, logout } from '@/common/callkit'
 

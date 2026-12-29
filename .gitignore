@@ -19,6 +19,7 @@ dist-ssr
 old
 
 # Build outputs
+/packages/callkit-uniappX-app/unpackage/
 release/
 *.tgz
 lib/style.css.d.ts
@@ -37,6 +38,7 @@ lib/style.css.d.ts
 # AI/IDE generated knowledge bases
 .qoder/
 .trae/documents/
+.trae-html-share-packages/
 .workbuddy/
 .workbuddy-ai/
 *.tsbuildinfo

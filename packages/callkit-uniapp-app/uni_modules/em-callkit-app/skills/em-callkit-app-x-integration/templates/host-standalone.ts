@@ -30,7 +30,7 @@ export async function initAndLoginCallKit(options: CreateCallKitHostOptions): Pr
       options.onImConnectionChange?.(event)
     },
     onEvent: (event) => {
-      console.log('[CallKit][Event]', event.type, event.payload)
+      console.log('[CallKit][Event]', event.type)
       options.onEvent?.(event)
     }
   })

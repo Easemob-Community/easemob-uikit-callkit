@@ -91,6 +91,29 @@ describe('attachCallStageHost', () => {
     emitted.length = 0
   })
 
+  it.each(['rtcTokenFetchFailed', 'rtcUidMissing'])('%s 仅在当前通话补取失败时挂断一次', type => {
+    const { callUi, core, push, dispatch } = createHarness()
+    const toast = vi.fn()
+    const detach = attachCallStageHost({ callUi, core })
+    ;(uni as any).showToast = toast
+    const fail = (callId: string, phase: string) =>
+      dispatch({ type: 'callError', payload: { callId, type, context: { phase } } })
+    try {
+      push({ visible: true, callId: 'call_1' })
+      fail('call_1', 'prefetch')
+      fail('old', 'join')
+      expect(core.hangup).not.toHaveBeenCalled()
+      expect(toast).not.toHaveBeenCalled()
+      fail('call_1', 'join')
+      fail('call_1', 'join')
+      expect(core.hangup).toHaveBeenCalledExactlyOnceWith({ callId: 'call_1' })
+      expect(toast).toHaveBeenCalledTimes(1)
+    } finally {
+      delete (uni as any).showToast
+      detach()
+    }
+  })
+
   it.each(['accept', 'refuse', 'hangup'] as const)('%s 失败事件和异常合并一次，允许重试', async action => {
     const { callUi, core, push, dispatch } = createHarness()
     const onAcceptFailed = vi.fn()
@@ -310,5 +333,42 @@ describe('attachCallStageHost', () => {
       detach()
       detach()
     }).not.toThrow()
+  })
+})
+
+describe('群通话邀请面板', () => {
+  beforeEach(() => { bus.clear(); emitted.length = 0 })
+
+  it.each(['audio', 'video'] as const)('%s 仅接通后可邀请，翻页保留选择，切换通话丢弃旧操作', async mediaType => {
+    const { core, callUi, push } = createHarness()
+    const ids = Array.from({ length: 21 }, (_, index) => 'member_' + index)
+    callUi.loadGroupIds = vi.fn(async () => ids)
+    callUi.loadInviteProfiles = vi.fn(async (ids: string[]) => ids.map(userId => ({ userId, nickname: '昵称_' + userId })))
+    Object.assign(core, { isInCall: () => true, getGroupCallParticipants: () => [], inviteMoreParticipants: vi.fn() })
+    const detach = attachCallStageHost({ core, callUi })
+    const action = (op: string, userId?: string) => uni.$emit(CALL_STAGE_ACTION, { type: 'group-invite', op, userId, callId: 'call_1' })
+    const latest = () => viewEmits().slice(-1)[0].payload
+    push({ visible: true, callId: 'call_1', groupId: 'g', mediaType, shouldJoin: true })
+    action('open')
+    push({ groupMode: true, shouldJoin: false })
+    action('open')
+    push({ shouldJoin: true, ringing: true })
+    action('open')
+    expect(callUi.loadGroupIds).not.toHaveBeenCalled()
+    push({ ringing: false })
+    action('open')
+    await vi.waitFor(() => expect(latest().invitePicker.rows[0]?.name).toBe('昵称_member_0'))
+    action('toggle', ids[0])
+    action('next')
+    expect(latest().invitePicker.rows).toHaveLength(1)
+    action('toggle', ids[20])
+    action('prev')
+    expect(latest().invitePicker.count).toBe(2)
+    expect(latest().invitePicker.rows[0].selected).toBe(true)
+    push({ callId: 'call_2' })
+    action('send')
+    expect(latest().invitePicker).toBeUndefined()
+    expect(core.inviteMoreParticipants).not.toHaveBeenCalled()
+    detach()
   })
 })

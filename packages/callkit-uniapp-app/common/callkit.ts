@@ -7,6 +7,8 @@
  *
  * 你自己的项目可以跳过这一层，直接 `await createCallKitHost({...})`。
  */
+import { RtcCallSession } from '@/uni_modules/em-agora-rtc-uts/session'
+declare const plus: any
 import { CALL_TYPE } from '@easemob-community/callkit-core-v5'
 import { createCallKitHost } from '@/uni_modules/em-callkit-app'
 import type { CallKitHost, CreateCallKitHostOptions, ImConnectionChangeEvent } from '@/uni_modules/em-callkit-app'
@@ -63,13 +65,22 @@ export async function loginAndCreateCallKit(options: DemoLoginOptions): Promise<
   // 重复登录先收掉旧实例，避免两个 IM 连接抢同一个账号
   await logout()
   host = await createCallKitHost({
+    logger: (message, data) => {
+      if (message.startsWith('[RTC]')) console.log(message, data)
+    },
+    language: 'system',
+    incomingCallMode: 'banner',
+    miniWindow: { enabled: true, createSession: () => new RtcCallSession() },
+    incomingRingtone: typeof plus === 'undefined' ? undefined :
+      plus.io.convertLocalFileSystemURL('_www/uni_modules/em-callkit-app/static/ringtones/incoming.mp3'),
     ...options,
     onImConnectionChange: (event) => {
       notifyImConnectionChange(event)
       options.onImConnectionChange?.(event)
     },
     onEvent: (event) => {
-      console.log('[demo][CallKit]', event.type, event.payload)
+      // 入房和邀请事件可能携带 RTC Token。
+      console.log('[demo][CallKit]', event.type, event.type === 'callError' ? event.payload.type : '')
       options.onEvent?.(event)
     }
   })
