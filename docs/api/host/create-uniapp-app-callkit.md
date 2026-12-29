@@ -34,4 +34,4 @@ import { createUniappAppCallKit } from '@/uni_modules/em-callkit-app'
 
 ## 使用边界
 
-`rtcOwnership: 'component'` 时需要自行配合 [`attachCallStageHost`](./attach-call-stage-host) 与 `callUi.onChange` 实现通话页状态同步与路由跳转，完整代码封装参见 [连接复用与事件桥](/callkit/guide/advanced#复用宿主已有-chatclient)。
+`rtcOwnership: 'component'` 时需要使用 [`attachCallWindow`](./attach-call-stage-host#window) 管理事件桥和页面导航，完整代码封装参见 [连接复用与事件桥](/callkit/guide/advanced#复用宿主已有-chatclient)。

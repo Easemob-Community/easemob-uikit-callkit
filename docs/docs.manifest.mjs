@@ -7,7 +7,10 @@ const fileList = [
   'guide/quickstart-uniapp-x.md',
   'guide/quickstart-uniapp.md',
   'guide/data-model.md',
+  'guide/assets/callkit-architecture.webp',
+  'guide/assets/call-page-events.webp',
   'guide/calling.md',
+  'guide/call-window.md',
   'guide/advanced.md',
   'guide/ai-integration.md',
   'guide/theme.md',
@@ -88,6 +91,7 @@ export default {
             items: [
               { text: '术语与架构模型', link: '/callkit/guide/data-model' },
               { text: '单聊与群聊通话', link: '/callkit/guide/calling' },
+              { text: '前台来电栏与通话小窗', link: '/callkit/guide/call-window' },
               { text: '连接复用与事件桥', link: '/callkit/guide/advanced' },
               { text: 'AI 集成（Skills）', link: '/callkit/guide/ai-integration' },
             ],
@@ -155,7 +159,7 @@ export default {
               { text: '分类总览', link: '/callkit/api/host/' },
               { text: 'createCallKitHost', link: '/callkit/api/host/create-callkit-host' },
               { text: 'createUniappAppCallKit', link: '/callkit/api/host/create-uniapp-app-callkit' },
-              { text: 'attachCallStageHost', link: '/callkit/api/host/attach-call-stage-host' },
+              { text: 'attachCallWindow / attachCallStageHost', link: '/callkit/api/host/attach-call-stage-host' },
             ],
           },
           {

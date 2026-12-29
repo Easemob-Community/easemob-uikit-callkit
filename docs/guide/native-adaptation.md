@@ -89,7 +89,7 @@ HBuilderX 标准调试基座不包含 Agora 原生库，直接运行会报 `Agor
 
 | 现象 / 报错 | 原因 | 解决方式 |
 | --- | --- | --- |
-| `Cannot find module 'easemob-websdk'` | HBuilderX 导入插件时不会自动安装 npm 包 | 在宿主根目录执行 `npm i "easemob-websdk@^5" "@easemob-community/callkit-core-v5@^0.1.0"` |
+| `Cannot find module 'easemob-websdk'` | HBuilderX 导入插件时不会自动安装 npm 包 | 在宿主根目录执行 `npm i "easemob-websdk@^5" "@easemob-community/callkit-core-v5@^0.2.0"` |
 | `Agora RTC 4.x not found` 或白屏 | 使用了标准基座、旧基座未卸载或混装了两套 RTC 插件 | 确认 `uni_modules/` 仅保留匹配的一套 RTC 插件，重打并重装自定义基座 |
 | 通话页一直显示「正在准备通话…」 | 宿主未挂载 `attachCallStageHost`，或页面漏发 `ready` | 使用 [连接复用与事件桥](./advanced) 中的完整通话页模板 |
 | 本地预览黑屏或触发 `bind-error` | 页面同时存在两个 `uid=0` 视图，或系统相机权限被拒 | 移除外层多余视频组件，并在系统设置中开启摄像头权限 |

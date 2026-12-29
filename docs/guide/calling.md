@@ -43,7 +43,7 @@ function dial(calleeUserId: string, video: boolean) {
 }
 ```
 
-外呼或收到来电时，Host 会自动导航至 `/pages/call/call`，由 `<em-call-stage>` 接管预览、振铃、接听与挂断。
+默认情况下，外呼或收到来电时，Host 会自动导航至 `/pages/call/call`，由 `<em-call-stage>` 接管预览、振铃、接听与挂断。
 
 ## 群组多人通话与追加邀请
 
@@ -79,7 +79,7 @@ await kit.inviteMoreParticipants(['dave'])
 ### App 端选群成员并提前提供资料 {#app-端群聊成员选择与资料预热}
 
 ::: warning 取消选择时不要发起群呼
-`createCallKitHost` 返回的 Host 在省略 `participantIds` 或传入空数组时，会查询并邀请全群其他成员。请在调用前检查选人结果。
+只有省略 `host.inviteGroupCall` 的 `participantIds` 才会查询并邀请全群其他成员。传入 `[]` 或过滤后只剩自己都会报错。直接调用 Core 的 `inviteGroupCall` 和 `inviteMoreParticipants` 时，必须传入非空列表，每个 ID 都要是非空白字符串。
 :::
 
 用 `await host.fetchGroupMemberIds(groupId)` 获取候选成员，在用户确认选择后调用下列函数。Host 会在发出邀请前预加载成员资料。
@@ -97,6 +97,16 @@ async function inviteSelected(groupId: string, selectedIds: string[]) {
   })
 }
 ```
+
+成员查询需要注册 `GroupManager`。Host 每次请求 200 人，按游标翻页并排除本人、去重。如果还有下一页却缺少游标、游标重复或读取 100 页仍未结束，查询会失败。请提示重试，避免使用不完整的名单发起群呼。
+
+### App 通话中邀请成员 {#app-invite}
+
+进入群语音或群视频后，点击右上角的人像加号。面板每页展示 20 人，支持跨页勾选。自己、已接听和已入房的成员会被排除，尚未接听的成员可以再次邀请。
+
+点击「邀请」后，关闭面板不会撤回已提交的请求。重新打开可以查看发送进度，失败后可重试。按系统返回键会先关闭选人面板，通话继续。
+
+使用[标准通话页](./advanced#app-通话页-json-事件桥协议)即可转发 `invite-action`。自行实现选人界面时，在当前群通话内调用 `await host.core.inviteMoreParticipants(['dave'])`，并捕获发送异常。
 
 ::: info 群呼实时投递边界
 服务端仅向呼叫时刻在线且能接收实时 WebSocket 消息的被邀请成员投递群呼邀请；当时离线或进程被系统挂起的成员重新上线后不会收到历史群呼补投。

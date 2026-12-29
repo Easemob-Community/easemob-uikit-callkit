@@ -74,5 +74,6 @@ skills/em-callkit-app(-x)-integration/
   templates/
     host-standalone.ts            # 模式 A：createCallKitHost 一站式托管模板
     host-existing-client.ts       # 模式 B：复用已有 ChatClient 与用户资料缓存模板
-    call.uvue / call.nvue         # 带完整 JSON 事件桥与返回键兜底的标准通话页
+    call.uvue / call.nvue         # 事件桥、群聊邀请、窗口切换与返回键处理
+    overlay.nvue                  # 仅传统 uni-app，业务页的 subNVue 浮层
 ```

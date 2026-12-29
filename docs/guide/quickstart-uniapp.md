@@ -19,6 +19,8 @@
 
 ### 1. 导入 `uni_modules` 插件
 
+使用通话小窗时请确认 `em-agora-rtc-uts` 已升级至 1.1.2 或更高版本，避免恢复全屏时丢失宿主的 RTC 事件。
+
 从 DCloud 插件市场打开 [em-callkit-app（id=31217）](https://ext.dcloud.net.cn/plugin?id=31217)，点击「下载插件并导入 HBuilderX」。HBuilderX 会自动关联下载原生声网插件 `em-agora-rtc-uts`：
 
 ```text
@@ -34,11 +36,11 @@ uni_modules/
 ::: code-group
 
 ```bash [npm]
-npm install "easemob-websdk@^5" "@easemob-community/callkit-core-v5@^0.1.0"
+npm install "easemob-websdk@^5" "@easemob-community/callkit-core-v5@^0.2.1"
 ```
 
 ```bash [pnpm]
-pnpm add "easemob-websdk@^5" "@easemob-community/callkit-core-v5@^0.1.0"
+pnpm add "easemob-websdk@^5" "@easemob-community/callkit-core-v5@^0.2.1"
 ```
 
 :::
@@ -104,6 +106,10 @@ export async function disconnect() {
 
 > [!IMPORTANT]
 > 接入后请按 [原生权限与自定义基座](./native-adaptation) 核对 `manifest.json` 的 `app-plus` 权限声明，并在 HBuilderX **重新制作自定义调试基座**后上真机运行。
+
+## 可选功能
+
+默认来电打开全屏通话页。需要在当前页接听或通话中切回聊天时，按[前台来电栏与通话小窗](./call-window)配置业务页浮层。升级旧工程时请同步替换通话页模板，保留群聊邀请、入房失败和收起窗口的处理逻辑。
 
 ## 下一步
 
