@@ -10,7 +10,7 @@ import type {
 import type { CallKitEvent } from '../events/CallKitEvents'
 import { isUIEvent, isRtcEvent } from '../events/CallKitEvents'
 import type { DomainEvent, SingleCallState } from '../state/SingleCallStateMachine'
-import { getLogger } from '../utils/logger'
+import { getLogger, redactLogger } from '../utils/logger'
 import type { Logger } from '../utils/logger'
 import { EventBus } from '../events/EventBus'
 import { SingleCallStateMachine } from '../state/SingleCallStateMachine'
@@ -26,6 +26,14 @@ import { CALL_STATUS, CALL_TYPE, HANGUP_REASON } from '../types/callstate.types'
 import type { HangupReason } from '../types/callstate.types'
 
 type RtcCredentials = { token: string; appId: string; uid: number; epoch: number }
+
+// 空接收列表可能被 SDK 当作全群投递。发起异步操作前校验并固定收件人。
+function copyInvitees(ids: string[]): string[] {
+  if (!Array.isArray(ids) || !ids.length || ids.some(id => typeof id !== 'string' || !id.trim())) {
+    throw new Error('请选择有效的群成员')
+  }
+  return [...ids]
+}
 
 /**
  * CallKitCore
@@ -104,7 +112,7 @@ export class CallKitCore {
 
   constructor(config: CallKitCoreConfig) {
     this.config = config
-    this.logger = config.logger || getLogger()
+    this.logger = redactLogger(config.logger || getLogger())
     this.eventBus = new EventBus<{ callKitEvent: CallKitEvent }>(this.logger)
 
     // userId / deviceId 通过 getter 实时读取，避免登录前快照导致 ext 字段为空
@@ -426,6 +434,7 @@ export class CallKitCore {
    */
   async inviteMoreParticipants(participantIds: string[]): Promise<void> {
     if (this.destroyed) throw new Error('CallKitCore 已销毁')
+    participantIds = copyInvitees(participantIds)
 
     const state = this.singleCallState.getState()
     if (state.status !== CALL_STATUS.IN_CALL && state.status !== CALL_STATUS.INVITING) {
@@ -524,6 +533,7 @@ export class CallKitCore {
    */
   async inviteGroupCall(params: InviteGroupCallParams): Promise<void> {
     if (this.destroyed) throw new Error('CallKitCore 已销毁')
+    params = { ...params, participantIds: copyInvitees(params.participantIds) }
     if (!this.isIdle()) throw new Error('当前正在通话中，无法发起新通话')
     if (this.invitingLock) throw new Error('正在发起通话中，请勿重复点击')
     this.invitingLock = true

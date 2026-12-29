@@ -73,6 +73,17 @@ describe('CallKitCore', () => {
     vi.useFakeTimers()
   })
 
+  it('拒绝空群呼及追加邀请，不发起凭证请求和信令', async () => {
+    const { core, client } = createCore()
+    await expect(core.inviteGroupCall({
+      groupId: 'group', participantIds: [], callType: CALL_TYPE.VIDEO_MULTI
+    })).rejects.toThrow('有效的群成员')
+    await expect(core.inviteMoreParticipants([])).rejects.toThrow('有效的群成员')
+    expect(client.getRTCToken).not.toHaveBeenCalled()
+    expect(client.send).not.toHaveBeenCalled()
+    await core.destroy()
+  })
+
   describe('inviteCall', () => {
     it('主叫发起单聊 → 发送 invite 消息 + 触发 statusChanged', async () => {
       const { core, client, events } = createCore()

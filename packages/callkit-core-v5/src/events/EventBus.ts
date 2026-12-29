@@ -40,7 +40,7 @@ export class EventBus<TEvents extends Record<string, any>> {
       this.logger.verbose?.(`[EventBus] 事件 ${String(event)} 无订阅者，跳过`)
       return
     }
-    this.logger.debug?.(`[EventBus] 触发事件: ${String(event)}`, payload)
+    this.logger.debug?.(`[EventBus] 触发事件: ${String(event)}`)
     handlers.forEach((handler) => {
       try {
         handler(payload)
