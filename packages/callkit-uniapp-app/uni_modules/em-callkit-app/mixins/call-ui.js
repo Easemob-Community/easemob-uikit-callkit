@@ -1,3 +1,5 @@
+import { zhCN, formatMessage, rtcErrorKey } from '../src/ui/messages'
+import { pageSession } from '../src/rtc/pageSession.js'
 import {
   RtcCallSession
 } from '../../em-agora-rtc-uts/session.js'
@@ -42,12 +44,12 @@ const SESSION_TO_UI_STATE = {
 }
 
 const UI_STATE_STATUS_TEXT = {
-  [CALL_UI_STATE.IDLE]: '准备通话',
-  [CALL_UI_STATE.REQUESTING_PERMISSION]: '正在申请音视频权限',
-  [CALL_UI_STATE.INITIALIZING]: '正在初始化 RTC',
-  [CALL_UI_STATE.JOINING]: '正在加入频道',
-  [CALL_UI_STATE.JOINED]: '已加入频道',
-  [CALL_UI_STATE.LEAVING]: '正在退出频道'
+  [CALL_UI_STATE.IDLE]: 'prepare',
+  [CALL_UI_STATE.REQUESTING_PERMISSION]: 'requesting',
+  [CALL_UI_STATE.INITIALIZING]: 'initializing',
+  [CALL_UI_STATE.JOINING]: 'joiningChannel',
+  [CALL_UI_STATE.JOINED]: 'joined',
+  [CALL_UI_STATE.LEAVING]: 'leaving'
 }
 
 /**
@@ -69,6 +71,7 @@ const UI_STATE_STATUS_TEXT = {
  * 对外 props/events/methods 的完整契约见 src/ui/ui.d.ts 与本插件 README.md。
  */
 export default {
+  inject: { callMessages: { default: null }, windowInfo: { default: null } },
   props: {
     appId: {
       type: String,
@@ -156,7 +159,7 @@ export default {
       appPreviewHideHandler: null,
       appPreviewShowHandler: null,
       reconnecting: false,
-      statusText: '准备通话',
+      statusKey: 'prepare',
       lastError: null,
       windowWidth: 375,
       windowHeight: 667,
@@ -165,6 +168,8 @@ export default {
     }
   },
   computed: {
+    m() { return this.callMessages ? this.callMessages() : zhCN },
+    statusText() { return this.m[this.statusKey] },
     isVideo() {
       return this.mediaType === 'video'
     },
@@ -242,8 +247,10 @@ export default {
     }
   },
   created() {
-    // 一个组件实例对应一个 Session；不要在多个组件之间共享可变 Session 状态。
-    this.session = new RtcCallSession()
+    // 小窗模式仅持有页面代理，原生会话归宿主。
+    const info = this.windowInfo?.()
+    this.session = info ? pageSession(info) : new RtcCallSession()
+    if (info) this.speakerphoneEnabled = info.speaker
     this.disposed = false
     this.updateWindowMetrics()
     this.registerWindowResize()
@@ -254,11 +261,13 @@ export default {
       this.audioMuted = Boolean(value)
     },
     initialVideoMuted(value) {
+      const previous = this.videoMuted
       this.videoMuted = this.isVideo && Boolean(value)
+      if (this.session?.hosted && previous !== this.videoMuted && this.joined) this.onLocalVideoChanged?.(this.videoMuted)
     }
   },
   mounted() {
-    this.registerAppPreviewEvents()
+    if (!this.session.hosted) this.registerAppPreviewEvents()
     // 错误已通过 error 事件上报，这里避免自动入房产生未处理的 Promise reject。
     if (this.autoJoin) this.join().catch(() => {})
   },
@@ -270,7 +279,12 @@ export default {
     this.teardown()
   },
   methods: {
+    formatMessage,
     registerSessionEvents() {
+      if (this.session.hosted) {
+        this.session.onPreviewResumed(() => this.onPreviewResumed?.())
+        this.session.onSpeaker(enabled => { this.speakerphoneEnabled = enabled })
+      }
       this.session.onStateChange((state, previous) => {
         this.handleSessionState(state, previous)
       })
@@ -281,7 +295,7 @@ export default {
         const uid = Number(data.uid)
         this.localUid = uid
         this.joinedUid = uid
-        this.statusText = '已加入频道'
+        this.statusKey = 'joined'
         this.updateCallState(CALL_UI_STATE.JOINED, CALL_STATE.JOINED)
         this.$emit('joined', data)
         if (typeof this.onCallJoined === 'function') this.onCallJoined(data)
@@ -337,8 +351,8 @@ export default {
         return
       }
       let text = UI_STATE_STATUS_TEXT[uiState]
-      if (state === CALL_STATE.READY && previous === CALL_STATE.LEAVING) text = '已退出频道'
-      if (text && !this.reconnecting) this.statusText = text
+      if (state === CALL_STATE.READY && previous === CALL_STATE.LEAVING) text = 'left'
+      if (text && !this.reconnecting) this.statusKey = text
       this.updateCallState(uiState, state)
     },
     updateCallState(state, sessionState) {
@@ -355,7 +369,7 @@ export default {
       const normalized = error instanceof Error ? error : new Error(String(error))
       rtcLogger.error('UI ERROR', normalized)
       this.lastError = normalized
-      this.statusText = normalized.userMessage || normalized.message || String(normalized)
+      this.statusKey = rtcErrorKey(normalized)
       this.$emit('error', normalized)
     },
     updateWindowMetrics(info) {
@@ -405,7 +419,7 @@ export default {
       this.busy = true
       this.lastError = null
       this.reconnecting = false
-      this.statusText = '正在加入频道'
+      this.statusKey = 'joiningChannel'
       this.$emit('joining')
       try {
         const result = await this.session.join({
@@ -431,7 +445,7 @@ export default {
         })
         // RtcCallSession 入房默认按 publishVideo 设音频路由（语音为听筒）；
         // CallKit 音视频统一默认开启扬声器，目标态与 publishVideo 不同时在入房后覆盖路由。
-        if (!this.disposed && this.session && typeof this.session.setSpeakerphoneEnabled === 'function' &&
+        if (!this.disposed && this.session && !this.session.hosted && typeof this.session.setSpeakerphoneEnabled === 'function' &&
           Boolean(this.speakerphoneEnabled) !== Boolean(this.isVideo)) {
           try {
             await this.session.setSpeakerphoneEnabled(Boolean(this.speakerphoneEnabled))
@@ -493,6 +507,10 @@ export default {
     async hangUp() {
       if (this.disposed) return
       const hangupUid = Number(this.joinedUid || this.localUid || 0)
+      if (this.session?.hosted) {
+        this.$emit('hangup', { uid: hangupUid })
+        return
+      }
       // 从点击挂断开始就进入退场态，覆盖 leave 尚未开始（未入房/振铃中）的场景
       this.ending = true
       try {
@@ -526,8 +544,12 @@ export default {
     },
     async setAudioMuted(muted) {
       if (!this.session || !this.session.engineReady || this.disposed) return
-      await this.session.muteLocalAudio(Boolean(muted))
+      const applied = await this.session.muteLocalAudio(Boolean(muted))
       if (this.disposed) return
+      if (this.session.hosted) {
+        if (applied) this.$emit('audio-changed', { muted: Boolean(muted) })
+        return
+      }
       this.audioMuted = Boolean(muted)
       this.$emit('audio-changed', {
         muted: this.audioMuted
@@ -543,10 +565,11 @@ export default {
       if (nextMuted && typeof this.beforeLocalVideoDisabled === 'function') {
         this.beforeLocalVideoDisabled()
       }
+      let applied
       try {
-        await this.session.enableLocalVideo(!nextMuted)
+        applied = await this.session.enableLocalVideo(!nextMuted)
         if (this.disposed) return
-        if (!nextMuted) {
+        if (!nextMuted && !this.session.hosted) {
           try {
             await this.session.startPreview()
             if (this.disposed) return
@@ -564,6 +587,10 @@ export default {
           this.onLocalVideoChanged(this.videoMuted)
         }
         throw error
+      }
+      if (this.session.hosted) {
+        if (applied) this.$emit('video-changed', { muted: nextMuted })
+        return
       }
       this.videoMuted = nextMuted
       this.$emit('video-changed', {
@@ -678,11 +705,11 @@ export default {
       const reason = Number(data.reason)
       if (state === RTC_CONNECTION_STATE.RECONNECTING) {
         this.reconnecting = true
-        this.statusText = '网络不稳定，正在重连…'
+        this.statusKey = 'unstable'
       } else if (state === RTC_CONNECTION_STATE.CONNECTED) {
         if (this.reconnecting) {
           this.reconnecting = false
-          this.statusText = '连接已恢复'
+          this.statusKey = 'recovered'
         }
       } else if (state === RTC_CONNECTION_STATE.DISCONNECTED || state === RTC_CONNECTION_STATE.FAILED) {
         this.reconnecting = false

@@ -1,6 +1,14 @@
 <template>
-  <div v-if="participants.length" class="group-video-grid" :class="gridClass">
-    <div v-for="participant in participants" :key="participant.userId" class="grid-item">
+  <div v-if="participants.length" class="gcall-grid" :style="gridStyle">
+    <div
+      v-for="participant in participants"
+      :key="participant.userId"
+      class="gcall-grid-cell"
+      :role="participants.length > 1 ? 'button' : undefined"
+      :tabindex="participants.length > 1 ? 0 : undefined"
+      @keydown.enter.prevent="emit('select', participant.userId)"
+      @keydown.space.prevent="emit('select', participant.userId)"
+    >
       <ParticipantTile
         :participant="participant"
         :video-track="getVideoTrack(participant.userId)"
@@ -33,10 +41,13 @@ const emit = defineEmits<{
   select: [userId: string]
 }>()
 
-const gridClass = computed(() => {
+const gridStyle = computed(() => {
   const count = props.participants.length
-  if (count >= 10) return 'count-many'
-  return `count-${count}`
+  const columns = Math.max(1, Math.ceil(Math.sqrt(count)))
+  return {
+    gridTemplateColumns: `repeat(${columns}, 1fr)`,
+    gridTemplateRows: `repeat(${Math.ceil(count / columns)}, 1fr)`,
+  }
 })
 </script>
 

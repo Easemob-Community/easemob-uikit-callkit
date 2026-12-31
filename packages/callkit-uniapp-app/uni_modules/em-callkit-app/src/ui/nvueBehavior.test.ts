@@ -1,3 +1,5 @@
+import { formatMessage, incomingMessage, zhCN, rtcErrorKey } from './messages'
+import { resolveMessages, systemLanguage } from './language'
 import { createGroupMeasurements, groupGridLayout, stageStyle, CARD_GAP, STAGE_PADDING } from './groupGridLayout'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { CallKitCore, CallKitEvent } from '@easemob-community/callkit-core-v5'
@@ -27,6 +29,7 @@ function loadOptions(relative: string, globals: Record<string, unknown> = {}): a
     .replace(/export const /g, 'const ')
     .replace('export default', 'return')
   return runInNewContext(`(function () { ${executable}\n})()`, {
+    formatMessage, incomingMessage, zhCN, rtcErrorKey, resolveMessages, systemLanguage,
     AgoraCallOneToOne: {}, AgoraCallGroup: {}, AgoraCallIcon: {}, EmCallStage: {}, EmCallVideoView: {},
     rtc: {
       requestPermissions: async () => true,
@@ -359,6 +362,47 @@ const previewComponents = [
   '../../../../uni_modules/em-callkit-app/components/agora-call-one-to-one/agora-call-one-to-one.nvue',
   '../../../../uni_modules/em-callkit-app/components/agora-call-group/agora-call-group.nvue'
 ]
+
+it.each(['audio', 'video'])('群通话 %s 全屏人数随宿主进退房更新，恢复时不随成员逐个回放跳变', async mediaType => {
+  const { computed, ref } = await import('vue')
+  const { vm } = previewHarness(previewComponents[1], {})
+  vm.mediaType = mediaType
+  vm.localUid = 7
+  const snapshot = ref<{ count: number } | undefined>({ count: 1 })
+  vm.windowInfo = () => snapshot.value
+  const path = new URL('../../components/agora-call-group/agora-call-group.uvue', import.meta.url)
+  const source = readFileSync(path, 'utf8')
+  const script = source.slice(source.indexOf('const windowInfo ='), source.indexOf('const showStatus ='))
+  const ts = await import('typescript')
+  const js = ts.transpileModule(script, { compilerOptions: { target: ts.ScriptTarget.ES2020 } }).outputText
+  const remoteUids = ref<number[]>([])
+  const count = runInNewContext(js + '\nmemberCount', {
+    computed, inject: () => vm.windowInfo, remoteUids, localUid: ref(vm.localUid)
+  }, { filename: path.pathname })
+  const check = (expected: number) => {
+    expect(vm.memberCount).toBe(expected)
+    expect(count.value).toBe(expected)
+  }
+  // 首次全屏期间只更新宿主快照，模拟页面 RTC 事件滞后。
+  check(1)
+  snapshot.value = { count: 2 }
+  check(2)
+  snapshot.value = { count: 1 }
+  check(1)
+  snapshot.value = { count: 3 }
+  check(3)
+  for (const uid of [8, 9]) {
+    vm.remoteUids.push(uid)
+    remoteUids.value.push(uid)
+    check(3)
+  }
+  snapshot.value = { count: 2 }
+  check(2)
+  snapshot.value = { count: 0 }
+  check(0)
+  snapshot.value = undefined
+  check(3)
+})
 
 describe('shared component App preview lifecycle', () => {
   it.each(previewComponents)('pairs hide/show once through the shared mixin in %s', async (path) => {
@@ -826,6 +870,35 @@ describe('uni-app x uvue & composable UTS contract guards', () => {
   })
 })
 
+it('App X 单聊音视频计时与缩小按钮共用安全区和中心线', async () => {
+  const ts = await import('typescript')
+  const { ref, computed } = await import('vue')
+  const single = readFileSync(new URL('../../components/agora-call-one-to-one/agora-call-one-to-one.uvue', import.meta.url), 'utf8')
+  const duration = single.slice(single.indexOf('const durationStyle ='), single.indexOf('const canToggleChrome ='))
+  const lineHeight = Number(single.match(/\.top-duration\s*\{[^}]*line-height:\s*(\d+)px/)?.[1])
+  for (const file of ['../../../../../callkit-uniappX-app/pages/call/call.uvue', '../../skills/em-callkit-app-x-integration/templates/call.uvue']) {
+    const page = readFileSync(new URL(file, import.meta.url), 'utf8')
+    const buttonHeight = Number(page.match(/\.minimize\s*\{[^}]*height:\s*(\d+)px/)?.[1])
+    const script = page.split('<script setup lang="ts">')[1].split('</script>')[0].replace(/^\s*import .*$/gm, '')
+    const js = ts.transpileModule(script, { compilerOptions: { target: ts.ScriptTarget.ES2020 } }).outputText
+    for (const [top, statusBarHeight] of [[59, 54], [24, 24], [0, 24], [0, 0]]) {
+      const ui = runInNewContext(js + '\n' + duration + '\n;({ view, stageStyle, minimizeStyle, durationStyle })', {
+        ref, computed, provide: vi.fn(), watch: vi.fn(), onBackPress: vi.fn(), onUnload: vi.fn(),
+        onLoad: (load: () => void) => load(), setTimeout: vi.fn(), safeAreaTop: ref(top), props: { durationPlacement: 'top' },
+        uni: { getSystemInfoSync: () => ({ safeAreaInsets: { top }, statusBarHeight }), $on: vi.fn(), $emit: vi.fn() }
+      }, { filename: file })
+      for (const mediaType of ['audio', 'video']) {
+        ui.view.value.mediaType = mediaType
+        const center = parseInt(ui.stageStyle.value.paddingTop) + parseInt(ui.durationStyle.value.top) + lineHeight / 2
+        expect(center).toBe((top || statusBarHeight) + 28)
+        expect(center).toBe(parseInt(ui.minimizeStyle.value.top) + buttonHeight / 2)
+      }
+      ui.view.value.groupMode = true
+      expect(parseInt(ui.minimizeStyle.value.top) + buttonHeight / 2).toBe(top + 26)
+    }
+  }
+})
+
 it('App X 舞台接听失败恢复，入房失败携带 callId，取消时不误报', async () => {
   const ts = await import('typescript')
   const vue = await import('vue')
@@ -837,13 +910,17 @@ it('App X 舞台接听失败恢复，入房失败携带 callId，取消时不误
   const view = vue.reactive({ ...defaultView(), callId: 'app-x', acceptResetId: 0 })
   const exposed = vi.fn()
   const scope = vue.effectScope()
-  const ui = scope.run(() => runInNewContext(js + '\n;({ accept, call, joinCall })', {
+  const ui = scope.run(() => runInNewContext(js + '\n;({ accept, call, joinCall, groupStageTitle })', {
+    provide: vi.fn(), zhCN, incomingMessage, formatMessage,
     ref: vue.ref, watch: vue.watch, computed: vue.computed, nextTick: vue.nextTick,
     onMounted: vi.fn(), onUpdated: vi.fn(), onBeforeUnmount: vi.fn(),
     defineExpose: exposed, defineProps: () => ({ view }), withDefaults: (props: unknown) => props,
     defineEmits: () => emit, incomingRingtone: '', outgoingRingtone: '', setTimeout, clearTimeout, console
   }, { filename: path.pathname }))
   try {
+    expect(ui.groupStageTitle.value).toBe('多人音视频通话')
+    Object.assign(view, { messages: resolveMessages('en') })
+    expect(ui.groupStageTitle.value).toBe('Group video call')
     ui.accept()
     ui.accept()
     view.acceptResetId++
@@ -863,4 +940,83 @@ it('App X 舞台接听失败恢复，入房失败携带 callId，取消时不误
   } finally {
     scope.stop()
   }
+})
+
+it('群视频选人期间按返回键只关闭面板，舞台操作带原通话 ID', () => {
+  const vm = instance(stage, { view: { ...defaultView(), callId: 'group', groupMode: true } })
+  vm.inviteAction('toggle', 'member')
+  expect(vm.$emit).toHaveBeenCalledWith('invite-action', { op: 'toggle', userId: 'member', callId: 'group' })
+  const pageVm = instance(page)
+  pageVm.view = { visible: true, invitePicker: {} }
+  pageVm.sendAction = vi.fn()
+  expect(page.onBackPress.call(pageVm)).toBe(true)
+  expect(pageVm.sendAction).toHaveBeenCalledWith('group-invite', { op: 'close' })
+  expect(pageVm.ending).toBe(false)
+})
+
+it('传统端恢复全屏时加载另一个 JS 上下文不会抢走宿主的 RTC 原生监听器', async () => {
+  const path = new URL('../../../em-agora-rtc-uts/index.js', import.meta.url)
+  const script = readFileSync(path, 'utf8')
+    .replace(/^import [\s\S]*?from '[^']+'$/gm, '')
+    .replace(/^export \* from .*$/gm, '')
+    .replace(/^export /gm, '')
+  let dispatch!: (name: string, data: object) => void
+  const native = { setEventListener: vi.fn(fn => { dispatch = fn }), createRtcEngine: () => 0 }
+  const load = () => runInNewContext(script + '\n;({ on, initialize })', {
+    native, RTC_EVENT: { JOIN_CHANNEL_SUCCESS: 'joinChannelSuccess' }, rtcLogger: { debug() {} }, traceRtcApi: (_name: string, _args: unknown, fn: Function) => fn()
+  }, { filename: path.pathname })
+  const host = load()
+  const joined = vi.fn()
+  host.on('userJoined', joined)
+  await host.initialize('test')
+  load()
+  dispatch('userJoined', { uid: 8 })
+  expect(joined).toHaveBeenCalledTimes(1)
+  expect(native.setEventListener).toHaveBeenCalledTimes(1)
+})
+
+it.each(previewComponents)('live translations preserve RTC state in %s', path => {
+  const { vm, session } = previewHarness(path, {})
+  const stageVm = instance(stage, { view: defaultView() })
+  vm.callMessages = stage.provide.call(stageVm).callMessages
+  vm.statusKey = 'unstable'
+  expect(vm.statusText).toContain('重连')
+  stageVm.view.messages = resolveMessages('en')
+  expect(vm.statusText).toContain('Reconnecting')
+  expect(vm.m.mic).toBe('Mic')
+  expect(session.join).not.toHaveBeenCalled()
+})
+
+it('keeps video edge-to-edge with one top inset and centers the timer on the minimize button', () => {
+  const shell = instance(page, {})
+  shell.view = { ...defaultView(), theme: { appearance: 'light' } }
+  shell.safeTop = 62
+  shell.topInset = 62
+  expect(shell.stageStyle.paddingTop).toBe('0px')
+  expect(shell.statusBarStyle).toBe('light')
+  const { vm } = previewHarness(previewComponents[0], {})
+  vm.safeAreaTop = 62
+  vm.windowWidth = 402
+  vm.mediaType = 'video'
+  vm.theme = shell.view.theme
+  expect(parseInt(vm.durationStyle.top) + 15).toBe(parseInt(shell.minimizeStyle.top) + 22)
+  expect(vm.headerContainerStyle.backgroundColor).toBe('transparent')
+  expect(vm.remoteMuteTop).toBeGreaterThan(parseInt(vm.durationStyle.top) + 30)
+})
+
+it.each([[62, 62], [59, 54], [24, 0], [0, 0]])('aligns audio timer with minimize (status=%i, inset=%i)', (status, inset) => {
+  const shell = instance(page, {})
+  shell.view = { ...defaultView(), mediaType: 'audio', theme: { appearance: 'light' } }
+  shell.safeTop = status
+  shell.topInset = inset
+  const { vm } = previewHarness(previewComponents[0], {})
+  vm.mediaType = 'audio'
+  vm.safeAreaTop = inset
+  const center = parseInt(shell.stageStyle.paddingTop) + parseInt(vm.durationStyle.top) + 10
+  expect(center).toBe(parseInt(shell.minimizeStyle.top) + 22)
+  expect(center).toBe((inset || status) + 28)
+  expect(shell.statusBarStyle).toBe('dark')
+  shell.view.groupMode = true
+  expect(shell.stageStyle.paddingTop).toBe('0px')
+  expect(parseInt(shell.minimizeStyle.top) + 22).toBe(inset + 26)
 })

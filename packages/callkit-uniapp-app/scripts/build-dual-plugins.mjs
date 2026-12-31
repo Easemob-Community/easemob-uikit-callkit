@@ -85,6 +85,21 @@ async function buildPlugin({ id, extension, manifest, platformDir }) {
   await mkdir(targetDir, { recursive: true })
 
   await copyTree('index.ts', targetDir)
+  await copyTree('native.js', targetDir)
+  await copyTree('native.d.ts', targetDir)
+  await copyTree('utssdk', targetDir, isPublicSource)
+  // UTS 跨插件引用必须使用完整模块 ID，Kotlin 包名也由模块 ID 决定。
+  if (id === 'em-callkit-app-x') {
+    for (const file of ['native.js', 'utssdk/app-android/index.uts', 'utssdk/app-ios/index.uts',
+      'utssdk/app-android/EmMiniWindow.kt']) {
+      const dest = path.join(targetDir, file)
+      const source = await readFile(dest, 'utf8')
+      await writeFile(dest, source
+        .replace("'@/uni_modules/em-callkit-app'", "'@/uni_modules/em-callkit-app-x'")
+        .replace("'@/uni_modules/em-agora-rtc-uts'", "'@/uni_modules/em-agora-rtc-uts-x'")
+        .replace('package uts.sdk.modules.emCallkitApp', 'package uts.sdk.modules.emCallkitAppX'))
+    }
+  }
   await copyTree('src', targetDir, isPublicSource)
   await copyTree('static', targetDir, isPublicSource)
   await copyTree('components', targetDir, file => isPublicSource(file) && file.endsWith(extension))
@@ -155,7 +170,13 @@ async function validatePackage(targetDir, id) {
     throw new Error('x 包不得包含 nvue、mixin 或传统包专属组件/skill')
   }
 
-  const textExtensions = new Set(['.ts', '.js', '.json', '.nvue', '.uvue', '.md'])
+  for (const file of ['native.js', 'native.d.ts', 'utssdk/index.uts', 'utssdk/app-android/index.uts',
+    'utssdk/app-ios/index.uts', 'utssdk/app-android/EmMiniWindow.kt', 'utssdk/app-ios/EmMiniWindow.swift']) {
+    if (!files.includes(file)) throw new Error(`${id} 缺少原生小窗文件 ${file}`)
+  }
+  const bridge = await readFile(path.join(targetDir, 'native.js'), 'utf8')
+  if (!bridge.includes(`'@/uni_modules/${id}'`)) throw new Error(`${id} 原生入口错误`)
+  const textExtensions = new Set(['.uts', '.kt', '.swift', '.ts', '.js', '.json', '.nvue', '.uvue', '.md'])
   for (const file of files) {
     if (!textExtensions.has(path.extname(file))) continue
     const content = await readFile(path.join(targetDir, file), 'utf8')
@@ -179,6 +200,11 @@ async function validatePackage(targetDir, id) {
   const dependencies = manifest.uni_modules?.dependencies
   if (JSON.stringify(dependencies) !== JSON.stringify([expectedDependency])) {
     throw new Error(`${id} RTC 依赖声明错误`)
+  }
+  // RTC 1.1.3 将 AgoraRtcKit 封装为内部依赖，CallKit 无需再次引入。
+  const iosConfig = await readJson(path.join(targetDir, 'utssdk/app-ios/config.json'))
+  if (iosConfig['dependencies-pods']?.some(pod => pod.name?.split('/')[0] === 'AgoraRtcEngine_iOS')) {
+    throw new Error(`${id} 重复声明了 ${expectedDependency} 已提供的 Agora Pod`)
   }
   if (!manifest.uni_modules?.platforms?.cloud) {
     throw new Error(`${id} 缺少 uni_modules.platforms.cloud 声明`)

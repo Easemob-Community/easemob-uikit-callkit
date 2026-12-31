@@ -23,6 +23,10 @@ import EmCallStage from '@/uni_modules/em-callkit-app-x/components/em-call-stage
     @hangup="onHangup"
     @audio-changed="onAudioChanged"
     @video-changed="onVideoChanged"
+    @invite-action="sendAction('group-invite', $event)"
+    @join-failed="onJoinFailed"
+    @rtc-report="onRtcReport"
+    @media-command-failed="onMediaCommandFailed"
   />
 </template>
 ```
@@ -46,17 +50,25 @@ export default {
     @hangup="onHangup"
     @audio-changed="onAudioChanged"
     @video-changed="onVideoChanged"
+    @invite-action="sendAction('group-invite', $event)"
+    @join-failed="onJoinFailed"
+    @rtc-report="onRtcReport"
+    @media-command-failed="onMediaCommandFailed"
   />
 </template>
 ```
 
 :::
 
+以上片段展示事件绑定。页面生命周期、动作转发和返回键处理见[完整通话页模板](../guide/advanced#app-通话页-json-事件桥协议)。
+
 ## 核心行为
 
 - **单聊与群聊自动切换**：当 `view.groupMode` 为 `true` 时自动切换渲染 [`AgoraCallGroup`](./agora-call-group)，否则渲染 [`AgoraCallOneToOne`](./agora-call-one-to-one)。
 - **主叫本地预览无缝交接**：1v1 视频外呼时尚未分配房间 Token，组件会先以独立预览所有者启动摄像头展示主叫本地画面；待被叫接听、`view.shouldJoin` 变为 `true` 后无缝将原生引擎交接给正式会话，避免黑屏闪烁。
-- **统一铃音管理**：主叫呼出自动播放 `outgoing.mp3`，被叫来电自动播放 `incoming.mp3`，点击接听或挂断后立即停铃（底层子组件铃音恒关闭以避免双响）。
+- **铃音**由舞台播放。启用[来电栏](../guide/call-window)后，宿主负责来电铃音，舞台根据 `view.hostRinging` 避免重复播放。
+- **群聊邀请**入口由 `view.canInvite` 控制，`view.invitePicker` 提供当前页成员、已选人数、加载及发送状态。详见[通话中邀请成员](../guide/calling#app-invite)。
+- **小窗**启用后，舞台通过 `view.windowSession` 连接宿主的 RTC 会话。收起按钮由通话页根据 `view.canMinimize` 显示。
 
 ## 使用建议
 
@@ -88,5 +100,7 @@ export default {
 | `audio-changed` | `{ muted: boolean; commandId?: number }` | 控制栏切换麦克风静音状态后触发 |
 | `video-changed` | `{ muted: boolean; commandId?: number }` | 控制栏切换摄像头开关后触发 |
 | `media-command-failed` | `{ kind: 'audio' \| 'video'; commandId?: number; error?: string }` | 底层原生媒体开关执行失败时触发，通知 Host 回滚状态机 |
+| `invite-action` | `{ callId: string; op: string; userId?: string }` | 转发为 `group-invite`，操作包括 `open`、`close`、`prev`、`next`、`toggle` 和 `send` |
+| `join-failed` | `{ callId: string; category: string; error: unknown }` | 入房失败，标准模板按 `callId` 请求挂断对应通话 |
 | `rtc-report` | `{ type: string; [key: string]: any }` | 原生 RTC 会话事件上报（如入房成功、远端进退房、超时等） |
 | `error` | `error: unknown` | 舞台渲染或原生会话异常回调 |

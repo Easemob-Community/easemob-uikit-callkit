@@ -1,40 +1,50 @@
 <template>
-  <div
-    class="group-participant-tile"
-    :class="{
-      'is-speaking': participant.isSpeaking && !participant.isMuted,
-      'is-selected': selected,
-    }"
-    @click="emit('click', $event)"
-  >
+  <div class="gcall-tile" :class="{ selected }" @click="emit('click', $event)">
+    <!-- 视频层 -->
     <div
       v-show="showVideo"
       ref="videoContainer"
-      class="participant-video"
-      :class="{ 'is-local': participant.isLocal }"
+      class="gcall-tile-video"
+      :class="{ mirror: participant.isLocal }"
     />
 
-    <div v-if="!showVideo" class="participant-placeholder">
-      <div class="participant-avatar">
-        <img v-if="participant.avatarUrl" :src="participant.avatarUrl" :alt="participant.nickname" />
-        <span v-else>{{ initial }}</span>
+    <!-- 占位层 -->
+    <div v-if="!showVideo" class="gcall-tile-placeholder">
+      <img
+        v-if="participant.avatarUrl"
+        :src="participant.avatarUrl"
+        class="gcall-tile-avatar"
+        alt="avatar"
+      />
+      <div
+        v-else
+        class="gcall-tile-avatar-fallback"
+        :style="{ background: getAvatarGradient(participant.userId) }"
+      >
+        {{ initial }}
       </div>
-      <div v-if="hintText" class="participant-hint">{{ hintText }}</div>
+      <div v-if="participant.state === 'invited'" class="gcall-tile-loading">
+        <div class="gcall-spinner" />
+        <span>邀请中...</span>
+      </div>
+      <div v-else-if="hintText" class="gcall-tile-hint">
+        {{ hintText }}
+      </div>
     </div>
 
-    <span v-if="participant.isLocal" class="participant-local-tag">我</span>
+    <!-- Hover 放大提示 -->
+    <div class="gcall-tile-hover-icon">
+      <CallKitIcon name="chevron-4-all-around" :width="14" :height="14" color="#fff" />
+    </div>
 
-    <div class="participant-footer">
-      <span class="participant-name">{{ participant.nickname || participant.userId }}</span>
-      <span v-if="participant.isMuted" class="participant-badge is-muted" title="已静音">
-        <CallKitIcon name="mic-slash" :width="12" :height="12" />
+    <!-- 信息条 -->
+    <div class="gcall-tile-info">
+      <span class="gcall-tile-name">{{ participant.nickname || participant.userId }}</span>
+      <span v-if="participant.isMuted" class="gcall-tile-mic">
+        <CallKitIcon name="mic-slash" :width="14" :height="14" />
       </span>
-      <span
-        v-else-if="participant.isSpeaking"
-        class="participant-badge is-speaking"
-        title="正在说话"
-      >
-        <CallKitIcon name="speaker-wave-2" :width="12" :height="12" />
+      <span v-else-if="participant.isSpeaking" class="gcall-tile-speaking">
+        <CallKitIcon name="speaker-wave-2" :width="14" :height="14" />
       </span>
     </div>
   </div>
@@ -45,6 +55,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import type { GroupParticipantView } from '../../../store/groupCall'
 import type { GroupVideoTrack } from '../../../composables/useParticipants'
 import { logger } from '../../../utils/logger'
+import { getAvatarGradient } from './avatarGradient'
 import CallKitIcon from './CallKitIcon.vue'
 
 const props = withDefaults(
@@ -83,7 +94,7 @@ const hintText = computed(() => {
     case 'left':
       return '已离开'
     case 'joinedRtc':
-      return props.participant.isCameraOn ? '等待画面...' : '摄像头已关闭'
+      return props.participant.isCameraOn ? '已接通，等待画面...' : ''
     default:
       return ''
   }

@@ -18,12 +18,15 @@ CallKit 将跨平台的呼叫信令状态机收敛在 `@easemob-community/callki
 | **callId** 通话标识 | 单次 1v1 或群聊呼叫的全局唯一 ID | 不是环信会话 ID（`conversationId`），也不是声网频道名 | 主叫发起时生成并随信令广播 | App 事件桥用于锁定 `pageCallId` 防串号 |
 | **channelName** 频道名 | 声网 RTC 房间名称，同一通呼叫的参与方加入同一频道 | 频道名在呼叫信令中下发，但未触发 `shouldJoinRtc` 前禁止提前入房 | 信令载荷 | 媒体层自动 join / leave |
 | **RTC UID** 媒体数字 ID | 声网频道内的 32 位非负整数身份；本地预览固定使用 `0` | 不是环信字符串 `userId`；两者映射由环信服务端维护 | `getRTCTokenInfo` / `getUserIdsWithRTCUids` | 视频视图按数字 `uid` 绑定画面 |
-| **rtcOwnership** 引擎所有权 | App 插件中控制谁负责驱动 `RtcCallSession` 的模式开关（`'component'` 或 `'adapter'`） | 两种模式严格互斥；使用内置 `<em-call-stage>` 时必须为 `'component'` | `createUniappAppCallKit` 参数 | `createCallKitHost` 已默认固定为 `'component'` |
+| **rtcOwnership** 引擎所有权 | App 插件中控制谁负责驱动 `RtcCallSession` 的模式开关（`'component'` 或 `'adapter'`） | 两种模式严格互斥；使用内置 `<em-call-stage>` 时必须为 `'component'` | `createUniappAppCallKit` 参数 | `createCallKitHost` 固定为 `'component'`。启用[小窗](./call-window)时由宿主持有跨页面 RTC 会话 |
 | **JSON 事件桥** | App 宿主服务层与独立通话页（`.uvue` / `.nvue`）之间的纯 JSON 快照/动作通道 | 严禁通过事件桥或路由参数传递 `host` / `core` 等类实例 | `em-callkit:view` / `em-callkit:action` | 驱动 `<em-call-stage>` 状态同步 |
 
 ## 分层架构与入房时序
 
-```mermaid
+![Vue 3 Web 和两种 uni-app 宿主共用 CallKitCore，通过 IM 适配收发信令、获取凭证，通过 RTC 适配加入频道并传输音视频。](./assets/callkit-architecture.webp)
+
+::: details 查看完整 Mermaid 源码
+```text
 flowchart TD
     subgraph View["视图与宿主交互层"]
       Web["Vue 3 Web: Provider + 自动显隐悬浮窗"]
@@ -44,6 +47,7 @@ flowchart TD
     StateMachine --> IM
     StateMachine --> RTC
 ```
+:::
 
 ### 一对一与群聊入房规则差异
 

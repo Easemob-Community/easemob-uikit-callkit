@@ -10,7 +10,7 @@ import type {
 import type { CallKitEvent } from '../events/CallKitEvents'
 import { isUIEvent, isRtcEvent } from '../events/CallKitEvents'
 import type { DomainEvent, SingleCallState } from '../state/SingleCallStateMachine'
-import { getLogger } from '../utils/logger'
+import { getLogger, redactLogger } from '../utils/logger'
 import type { Logger } from '../utils/logger'
 import { EventBus } from '../events/EventBus'
 import { SingleCallStateMachine } from '../state/SingleCallStateMachine'
@@ -24,6 +24,16 @@ import { MessageBuilder } from '../signaling/MessageBuilder'
 import { generateRandomChannel, isMessageExpired, isCmdMessageExpired } from '../utils/callUtils'
 import { CALL_STATUS, CALL_TYPE, HANGUP_REASON } from '../types/callstate.types'
 import type { HangupReason } from '../types/callstate.types'
+
+type RtcCredentials = { token: string; appId: string; uid: number; epoch: number }
+
+// 空接收列表可能被 SDK 当作全群投递。发起异步操作前校验并固定收件人。
+function copyInvitees(ids: string[]): string[] {
+  if (!Array.isArray(ids) || !ids.length || ids.some(id => typeof id !== 'string' || !id.trim())) {
+    throw new Error('请选择有效的群成员')
+  }
+  return [...ids]
+}
 
 /**
  * CallKitCore
@@ -52,13 +62,6 @@ export class CallKitCore {
   private acceptingCallId?: string
   // 被叫 accept 后等待主叫 confirmCallee 的超时定时器（confirmCallee 永不到达时回收状态机）
   private confirmCalleeTimer: ReturnType<typeof setTimeout> | null = null
-  // 群聊成员邀请超时定时器：`${callId}:${userId}` → timer。
-  // 单聊只有一个总超时，群聊必须按成员移除占位，否则部分拒绝/部分超时无法收敛。
-  private groupParticipantTimers = new Map<string, ReturnType<typeof setTimeout>>()
-  // 自动结束会再次触发状态机事件，防止重入
-  private autoEndingGroupCall = false
-  // 本场群聊是否曾有远端真正进入 RTC，用于区分“等待中没人接”和“通话中全部挂断”
-  private groupCallHadRemoteJoined = false
   // 防止 inviteCall / inviteGroupCall 被并发调用导致状态机被覆盖
   private invitingLock = false
   // 账号切换后，旧 client 发出的异步 token 请求不得再初始化新账号的通话。
@@ -78,7 +81,10 @@ export class CallKitCore {
 
   // RTC 凭据按 callId 绑定。token 请求可并发乱序完成，不能写入全局“当前值”后互相覆盖。
   // Agora 加入频道时必须使用服务端返回的数值 RTCUId，而不是 IM 的字符串 userId。
-  private rtcCredentials = new Map<string, { token: string; appId: string; uid: number }>()
+  private rtcCredentials = new Map<string, RtcCredentials>()
+  private rtcWaits = new Map<() => void, string>()
+  private static readonly RTC_PREFETCH_MS = 1500
+  private static readonly RTC_JOIN_TOKEN_MS = 10000
 
   // 数字 uid → IM userId 的本地缓存。
   // RTC 适配层解析 userId 依赖远端查询，失败时会只带 uid 上报；
@@ -106,7 +112,7 @@ export class CallKitCore {
 
   constructor(config: CallKitCoreConfig) {
     this.config = config
-    this.logger = config.logger || getLogger()
+    this.logger = redactLogger(config.logger || getLogger())
     this.eventBus = new EventBus<{ callKitEvent: CallKitEvent }>(this.logger)
 
     // userId / deviceId 通过 getter 实时读取，避免登录前快照导致 ext 字段为空
@@ -174,6 +180,7 @@ export class CallKitCore {
     if (!imClient) throw new Error('updateImClient 需要有效的 IM 客户端实例')
 
     this.imClientEpoch++
+    this.rtcWaits.forEach((_, cancel) => cancel())
     this.config.imClient = imClient
     this.signalSender.updateImClient(imClient)
     this.imListener.updateImClient(imClient)
@@ -427,6 +434,7 @@ export class CallKitCore {
    */
   async inviteMoreParticipants(participantIds: string[]): Promise<void> {
     if (this.destroyed) throw new Error('CallKitCore 已销毁')
+    participantIds = copyInvitees(participantIds)
 
     const state = this.singleCallState.getState()
     if (state.status !== CALL_STATUS.IN_CALL && state.status !== CALL_STATUS.INVITING) {
@@ -493,7 +501,7 @@ export class CallKitCore {
       currentSession.status === 'ended'
     ) return
 
-    // Add participants only after the original session's send succeeds.
+    // 与首次邀请一致，保留 invited 成员以接收延迟到达的应答和 RTC 入房事件。
     const addedParticipantIds: string[] = []
     participantIds.forEach((userId: string) => {
       if (!this.groupCallSession.getParticipant(userId)) {
@@ -510,7 +518,6 @@ export class CallKitCore {
         addedParticipantIds.push(userId)
       }
     })
-    this.scheduleGroupParticipantTimeouts(state.callId, addedParticipantIds)
     addedParticipantIds.forEach((userId) => {
       this.emitEvent({
         type: 'participantStateChanged',
@@ -526,6 +533,7 @@ export class CallKitCore {
    */
   async inviteGroupCall(params: InviteGroupCallParams): Promise<void> {
     if (this.destroyed) throw new Error('CallKitCore 已销毁')
+    params = { ...params, participantIds: copyInvitees(params.participantIds) }
     if (!this.isIdle()) throw new Error('当前正在通话中，无法发起新通话')
     if (this.invitingLock) throw new Error('正在发起通话中，请勿重复点击')
     this.invitingLock = true
@@ -543,7 +551,6 @@ export class CallKitCore {
 
       const groupName = params.ext?.groupName || params.groupId
       const groupAvatar = params.ext?.groupAvatar
-      this.groupCallHadRemoteJoined = false
 
       this.groupCallSession.init({
         sessionId: channel,
@@ -690,19 +697,30 @@ export class CallKitCore {
     channel: string,
     callId: string,
     epoch: number,
-    incoming?: { caller: string; callerDevId: string; pending: { aborted: boolean } }
-  ): Promise<{ token: string; appId: string; uid: number } | undefined> {
+    { pending, joining = false }: { pending?: { aborted: boolean }; joining?: boolean } = {}
+  ): Promise<RtcCredentials | undefined> {
     let failure = 'rtcTokenFetchFailed'
     const imClient = this.config.imClient
+    const timeoutMs = joining ? CallKitCore.RTC_JOIN_TOKEN_MS : CallKitCore.RTC_PREFETCH_MS
+    let cancel!: () => void
+    let timer: ReturnType<typeof setTimeout>
+    const deadline = new Promise<never>((_, reject) => {
+      cancel = () => {
+        clearTimeout(timer)
+        reject(new Error('RTC 凭证请求已失效'))
+      }
+      timer = setTimeout(() => reject(new Error('RTC 凭证请求超时')), timeoutMs)
+    })
+    this.rtcWaits.set(cancel, callId)
     try {
-      const tokenRes: any = await imClient.getRTCToken(channel)
+      const tokenRes: any = await Promise.race([imClient.getRTCToken(channel), deadline])
       const data: any = tokenRes?.data ?? tokenRes ?? {}
       const token: string = data.RTCToken ?? data.accessToken ?? tokenRes?.accessToken ?? ''
       const appId: string = data.appId ?? tokenRes?.appId ?? ''
       const rawUid = data.RTCUId ?? data.rtcUid
       const uid = typeof rawUid === 'string' && /^\d+$/.test(rawUid) ? Number(rawUid) : rawUid
       if (typeof token !== 'string' || !token.trim()) throw new Error('RTC Token 为空')
-      if (!Number.isInteger(uid) || uid <= 0 || uid > 0x7fffffff) {
+      if (!Number.isInteger(uid) || uid <= 0 || uid > 0xffffffff) {
         failure = 'rtcUidMissing'
         throw new Error('RTC UID 缺失或无效')
       }
@@ -711,16 +729,19 @@ export class CallKitCore {
         throw new Error('RTC App ID 为空且未配置兜底值')
       }
       this.logger.info('[CallKitCore] 获取 RTC 凭证成功', { callId, channel, uid })
-      return { token: token.trim(), appId: typeof appId === 'string' ? appId.trim() : '', uid }
+      return { token: token.trim(), appId: typeof appId === 'string' ? appId.trim() : '', uid, epoch }
     } catch (err) {
       if (epoch !== this.imClientEpoch || this.destroyed) return
-      if (incoming) {
-        if (incoming.pending.aborted || this.isCallRecentlyCanceled(callId)) return
-        this.sendReject(incoming.caller, callId, incoming.callerDevId, 'refuse')
-      }
-      this.emitError(failure, err, { callId, channel })
-      if (!incoming) throw err
+      // 凭证异常只在本地上报，不能将其作为用户拒接回传。
+      if (pending && (pending.aborted || this.isCallRecentlyCanceled(callId))) return
+      if (joining && !this.isCurrentCall(callId)) return
+      this.emitError(failure, err, { callId, channel, phase: joining ? 'join' : 'prefetch' })
+      // 预取失败仍允许 invite / alert 和接听。空凭证只作占位，不能传入 RTC。
+      if (!joining) return { token: '', appId: '', uid: 0, epoch }
       return
+    } finally {
+      clearTimeout(timer!)
+      this.rtcWaits.delete(cancel)
     }
   }
 
@@ -752,7 +773,6 @@ export class CallKitCore {
         case 'userPublished':
           if (this.groupCallSession.markJoinedRtc(userId) && previousState !== 'joinedRtc') {
             participantState = 'joinedRtc'
-            if (userId !== this.userId) this.groupCallHadRemoteJoined = true
           }
           break
         case 'userLeft':
@@ -775,7 +795,6 @@ export class CallKitCore {
           break
       }
       if (participantState && callSnapshot.status === CALL_STATUS.IN_CALL) {
-        this.clearGroupParticipantTimeout(callSnapshot.callId, userId)
         this.emitEvent({
           type: 'participantStateChanged',
           payload: {
@@ -785,9 +804,6 @@ export class CallKitCore {
             groupId: groupSnapshot?.groupId,
           },
         } as CallKitEvent)
-        if (participantState === 'left') {
-          this.maybeAutoEndGroupCall(HANGUP_REASON.HANGUP)
-        }
       }
     } else if (hasUid) {
       // 以前这里是静默丢弃：出现"成员离开但头像不消失"时完全无迹可查
@@ -817,7 +833,10 @@ export class CallKitCore {
   // ───────────────────────────────────────────────
 
   getSingleCallState() {
-    return this.singleCallState.getState()
+    const state = this.singleCallState.getState()
+    const rtc = this.rtcCredentials.get(state.callId)
+    // 入房时补取的凭证可能晚于状态机初始化。
+    return rtc && rtc.token !== state.token ? Object.freeze({ ...state, token: rtc.token }) : state
   }
 
   getGroupCallSession() {
@@ -930,12 +949,11 @@ export class CallKitCore {
     const shouldLeaveChannel = !this.singleCallState.isIdle() && !!this.config.rtcAdapter
     this.destroyed = true
     this.imClientEpoch++
+    this.rtcWaits.forEach((_, cancel) => cancel())
 
     // Clear local resources synchronously before awaiting external RTC teardown.
     this.clearInviteTimeout()
     this.clearConfirmCalleeTimeout()
-    this.clearGroupParticipantTimeouts()
-    this.groupCallHadRemoteJoined = false
     this.pendingIncomingInvites.clear()
     this.rtcCredentials.clear()
     this.recentlyCanceledCalls.clear()
@@ -1013,7 +1031,7 @@ export class CallKitCore {
         return
       }
       this.logger.warn('[CallKitCore] ❌ 当前已在通话中，发送忙线拒绝 | currentStatus=', currentStatus)
-      this.sendReject(msg.from as string, ext.callId as string, ext.callerDevId as string)
+      this.sendBusyReject(msg.from as string, ext.callId as string, ext.callerDevId as string)
       return
     }
 
@@ -1095,11 +1113,9 @@ export class CallKitCore {
     const pending = { aborted: false }
     this.pendingIncomingInvites.set(callId, pending)
 
-    let rtc: { token: string; appId: string; uid: number } | undefined
+    let rtc: RtcCredentials | undefined
     try {
-      rtc = await this.fetchRtcToken(channel, callId, epoch, {
-        caller: msg.from || callerUserId, callerDevId, pending,
-      })
+      rtc = await this.fetchRtcToken(channel, callId, epoch, { pending })
       if (!rtc) return
     } finally {
       if (this.pendingIncomingInvites.get(callId) === pending) {
@@ -1137,7 +1153,7 @@ export class CallKitCore {
         '[CallKitCore] ⚠️ 群聊被叫方：singleCallState 不是 IDLE，回 busy 并放弃本次 invite | 当前状态=',
         currentState.status
       )
-      this.sendReject(msg.from as string, callId, callerDevId)
+      this.sendBusyReject(msg.from as string, callId, callerDevId)
       return
     }
 
@@ -1194,11 +1210,9 @@ export class CallKitCore {
     const pending = { aborted: false }
     this.pendingIncomingInvites.set(callId, pending)
 
-    let rtc: { token: string; appId: string; uid: number } | undefined
+    let rtc: RtcCredentials | undefined
     try {
-      rtc = await this.fetchRtcToken(channel, callId, epoch, {
-        caller: msg.from || callerUserId, callerDevId, pending,
-      })
+      rtc = await this.fetchRtcToken(channel, callId, epoch, { pending })
       if (!rtc) return
     } finally {
       if (this.pendingIncomingInvites.get(callId) === pending) {
@@ -1222,7 +1236,7 @@ export class CallKitCore {
       // 同 callId 的重复请求不应对已建立的来电回 busy。
       if (currentState.callId === callId) return
       this.logger.warn('[CallKitCore] 获取 token 期间状态机已被其他呼叫占用，回 busy | callId=', callId)
-      this.sendReject(msg.from as string, callId, callerDevId)
+      this.sendBusyReject(msg.from as string, callId, callerDevId)
       return
     }
 
@@ -1268,16 +1282,16 @@ export class CallKitCore {
   }
 
   /**
-   * 忙线或凭证失败时在线直投拒绝，不占用本地状态机
+   * 忙线时在线直投拒绝，不占用本地状态机
    */
-  private sendReject(to: string, callId: string, callerDevId: string, result: 'busy' | 'refuse' = 'busy'): void {
+  private sendBusyReject(to: string, callId: string, callerDevId: string): void {
     if (this.destroyed) return
     const rejectExt = MessageBuilder.buildCmdExt({
       action: 'answerCall',
       callId,
       callerDevId,
       calleeDevId: this.deviceId,
-      result,
+      result: 'busy',
     })
     this.signalSender
       .sendCmdMessage(to, 'singleChat', rejectExt as any, {
@@ -1390,29 +1404,17 @@ export class CallKitCore {
 
   private processEvents(events: DomainEvent[], snapshot: SingleCallState): void {
     if (this.destroyed) return
-    // 在发送任何连接、计时或媒体事件之前终止整批，避免已连接但无法入房。
-    const join = events.find(event => event.type === 'SHOULD_JOIN_RTC')
-    if (join && !this.rtcCredentials.get(join.callId)?.uid) {
-      if (!this.isCurrentCall(join.callId)) return
-      const current = this.singleCallState.getState()
-      // 对端可能已收到 confirmCallee，尽力通知离场，本地回收不等待网络。
-      void this.sendEndSignal(current)
-      const ended = this.singleCallState.hangup(HANGUP_REASON.HANGUP)
-      this.processEvents(ended.events, current)
-      this.emitError('rtcUidMissing', new Error('缺少入房 RTC UID'), { callId: join.callId, channel: join.channel })
-      return
-    }
     events.forEach((event) => {
-      if (event.type === 'GROUP_CALL_INIT') {
-        this.scheduleGroupParticipantTimeouts(event.callId, event.invitedMembers)
+      if (event.type === 'SHOULD_JOIN_RTC') {
+        if (!this.isCurrentCall(event.callId)) return
+        const rtc = this.rtcCredentials.get(event.callId)
+        if (rtc && rtc.epoch !== this.imClientEpoch) return
+        if (!rtc?.uid) {
+          // 只延后媒体指令，信令状态和计时照常推进。失败时由宿主决定如何处理通话。
+          void this.retryRtcJoin(event, snapshot)
+          return
+        }
       }
-      if (event.type === 'PARTICIPANT_STATE_CHANGED' && event.state !== 'invited') {
-        this.clearGroupParticipantTimeout(event.callId, event.userId)
-      }
-      if (event.type === 'PARTICIPANT_JOINED' || event.type === 'PARTICIPANT_LEFT') {
-        this.clearGroupParticipantTimeout(event.callId, event.userId)
-      }
-
       const callKitEvents = this.mapDomainEvents(event, snapshot)
       callKitEvents.forEach((callKitEvent) => {
         this.emitEvent(callKitEvent)
@@ -1432,25 +1434,32 @@ export class CallKitCore {
           // 通话已结束，遗留的邀请/确认定时器必须立即作废，否则会在下一通里误触发
           this.clearInviteTimeout()
           this.clearConfirmCalleeTimeout()
-          this.clearGroupParticipantTimeouts()
-          this.groupCallHadRemoteJoined = false
           // 群会话不收敛会让 getGroupCallSession() 在挂断后仍返回 status:'inCall'
           this.groupCallSession.end()
         }
       })
       if (event.type === 'CALL_ENDED') {
+        this.rtcWaits.forEach((callId, cancel) => {
+          if (callId === event.callId) cancel()
+        })
         this.rtcCredentials.delete(event.callId)
       }
-
-      // 群聊成员全部拒绝/超时，或最后一名远端离开后，本地自动退出。
-      const autoEndReason =
-        event.type === 'PARTICIPANT_LEFT' && event.reason === 'timeout'
-          ? HANGUP_REASON.NO_RESPONSE
-          : event.type === 'PARTICIPANT_LEFT' && (event.reason === 'refused' || event.reason === 'busy')
-            ? HANGUP_REASON.REFUSE
-            : HANGUP_REASON.HANGUP
-      this.maybeAutoEndGroupCall(autoEndReason)
     })
+  }
+
+  /** 入房前仅补取一次。挂断、重呼或切换账号后，旧结果不得再触发入房。 */
+  private async retryRtcJoin(
+    event: Extract<DomainEvent, { type: 'SHOULD_JOIN_RTC' }>,
+    snapshot: SingleCallState
+  ): Promise<void> {
+    const { callId, channel } = event
+    const epoch = this.imClientEpoch
+    const rtc = await this.fetchRtcToken(channel, callId, epoch, { joining: true })
+    if (!rtc || epoch !== this.imClientEpoch || !this.isCurrentCall(callId)) return
+    const current = this.singleCallState.getState()
+    if (current.status !== CALL_STATUS.IN_CALL || current.channel !== channel) return
+    this.rtcCredentials.set(callId, rtc)
+    this.processEvents([event], snapshot)
   }
 
   /**
@@ -1660,15 +1669,15 @@ export class CallKitCore {
 
       case 'SHOULD_JOIN_RTC': {
         const rtc = this.rtcCredentials.get(event.callId)
+        if (!rtc?.uid) return []
         return [
           {
             type: 'shouldJoinRtc',
             payload: {
               ...base,
-              token: event.token,
-              // processEvents 已保证当前 callId 的 RTCUId 非 0。
-              uid: rtc?.uid || 0,
-              appId: rtc?.appId || undefined,
+              token: rtc.token,
+              uid: rtc.uid,
+              appId: rtc.appId || undefined,
               role: event.role,
             },
           },
@@ -1874,100 +1883,6 @@ export class CallKitCore {
   // 内部：超时定时器管理（Critical #1）
   // ───────────────────────────────────────────────
 
-  private groupParticipantTimerKey(callId: string, userId: string): string {
-    return `${callId}:${userId}`
-  }
-
-  /** 每个被邀请成员单独计时；超时只移除该成员的占位，不打断已接听的通话。 */
-  private scheduleGroupParticipantTimeouts(callId: string, userIds: readonly string[]): void {
-    if (this.destroyed || !callId) return
-    userIds.forEach((userId) => {
-      if (!userId || userId === this.userId) return
-      this.clearGroupParticipantTimeout(callId, userId)
-      const key = this.groupParticipantTimerKey(callId, userId)
-      const timer = setTimeout(() => {
-        this.groupParticipantTimers.delete(key)
-        if (!this.isCurrentCall(callId)) return
-        const participant = this.groupCallSession.getParticipant(userId)
-        if (!participant || participant.state !== 'invited') return
-        const snapshot = this.singleCallState.getState()
-        const groupId = this.groupCallSession.getSnapshot()?.groupId
-        this.logger.info('[CallKitCore] 群聊成员邀请超时，移除占位', { callId, userId, groupId })
-        this.groupCallSession.removeParticipant(userId)
-        this.processEvents(
-          [
-            {
-              type: 'PARTICIPANT_LEFT',
-              callId,
-              userId,
-              channel: snapshot.channel,
-              callType: snapshot.type,
-              reason: 'timeout',
-              groupId,
-            },
-          ],
-          snapshot
-        )
-      }, this.inviteTimeoutMs)
-      this.groupParticipantTimers.set(key, timer)
-    })
-  }
-
-  private clearGroupParticipantTimeout(callId: string, userId: string): void {
-    const key = this.groupParticipantTimerKey(callId, userId)
-    const timer = this.groupParticipantTimers.get(key)
-    if (!timer) return
-    clearTimeout(timer)
-    this.groupParticipantTimers.delete(key)
-  }
-
-  private clearGroupParticipantTimeouts(): void {
-    this.groupParticipantTimers.forEach((timer) => clearTimeout(timer))
-    this.groupParticipantTimers.clear()
-  }
-
-  /**
-   * 群聊收敛：
-   * - 所有被邀请人已拒绝/超时 → 发起方自动结束；
-   * - 通话中最后一名远端离开 → 本地自动退出；
-   * - 仍有 invited/accepted/joinedRtc 的远端时不处理。
-   */
-  private maybeAutoEndGroupCall(reason: HangupReason): void {
-    if (this.destroyed || this.autoEndingGroupCall) return
-    const state = this.singleCallState.getState()
-    if (state.status !== CALL_STATUS.IN_CALL) return
-    if (state.type !== CALL_TYPE.VIDEO_MULTI && state.type !== CALL_TYPE.AUDIO_MULTI) return
-    const session = this.groupCallSession.getSnapshot()
-    if (!session || session.status === 'ended') return
-
-    const remoteParticipants = this.groupCallSession
-      .getAllParticipants()
-      .filter((participant) => participant.userId !== this.userId && participant.state !== 'left')
-    const hasRemoteParticipant = remoteParticipants.length > 0
-    // 已经有人入过房后，只要房间里不再有其他 joinedRtc 成员就退出；
-    // 仍在等待的 invited 不应把最后一个人困在空房间里。
-    const hasRemoteInRoom = remoteParticipants.some((participant) => participant.state === 'joinedRtc')
-    if (this.groupCallHadRemoteJoined && !hasRemoteInRoom) {
-      // 继续走结束流程
-    } else if (hasRemoteParticipant) {
-      return
-    }
-
-    this.autoEndingGroupCall = true
-    try {
-      this.logger.info('[CallKitCore] 群聊仅剩本地用户，自动结束', {
-        callId: state.callId,
-        reason,
-      })
-      const result = this.singleCallState.hangup(reason)
-      if (result.ok) {
-        this.processEvents(result.events, state)
-      }
-    } finally {
-      this.autoEndingGroupCall = false
-    }
-  }
-
   private isCurrentCall(callId: string): boolean {
     return !this.destroyed && !!callId && this.singleCallState.getState().callId === callId
   }
@@ -1986,7 +1901,6 @@ export class CallKitCore {
       const snapshot = this.singleCallState.getState()
       if (snapshot.status === CALL_STATUS.IDLE || snapshot.status === CALL_STATUS.IN_CALL) return
 
-      this.notifyTimeoutPeer(snapshot, 'invite')
       const result = this.singleCallState.timeout()
       if (result.ok) {
         this.processEvents(result.events, snapshot)
@@ -2001,7 +1915,7 @@ export class CallKitCore {
     }
   }
 
-  /** 被叫 accept 后等待 confirmCallee；超时要通知已可能进入 IN_CALL 的主叫。 */
+  /** 与 callkit-core 一致，邀请及确认超时只回收本地状态，不代替用户发送挂断信令。 */
   private startConfirmCalleeTimeout(): void {
     if (this.destroyed) return
     this.clearConfirmCalleeTimeout()
@@ -2014,8 +1928,7 @@ export class CallKitCore {
       const snapshot = this.singleCallState.getState()
       if (snapshot.status === CALL_STATUS.IDLE || snapshot.status === CALL_STATUS.IN_CALL) return
 
-      this.logger.warn('[CallKitCore] ⚠️ 等待 confirmCallee 超时，通知对端并回收状态机')
-      this.notifyTimeoutPeer(snapshot, 'confirmCallee')
+      this.logger.warn('[CallKitCore] ⚠️ 等待 confirmCallee 超时，回收状态机')
       const result = this.singleCallState.timeout()
       if (result.ok) {
         this.processEvents(result.events, snapshot)
@@ -2028,46 +1941,6 @@ export class CallKitCore {
       clearTimeout(this.confirmCalleeTimer)
       this.confirmCalleeTimer = null
     }
-  }
-
-  /**
-   * 超时信令由当前角色和阶段决定：
-   * - 主叫等待接听：cancelCall；被叫尚未接听：answerCall(refuse)。
-   * - 被叫已 accept、等待 confirmCallee：leaveCall，让已进入 IN_CALL 的主叫同步退出。
-   */
-  private notifyTimeoutPeer(snapshot: SingleCallState, phase: 'invite' | 'confirmCallee'): void {
-    if (this.destroyed) return
-    const isCaller = snapshot.callerUserId === this.userId
-    const action = phase === 'confirmCallee'
-      ? 'leaveCall'
-      : isCaller
-      ? 'cancelCall'
-      : 'answerCall'
-    if (phase === 'confirmCallee' && isCaller) return
-
-    const targetId = isCaller ? snapshot.calleeUserId : snapshot.callerUserId
-    if (!targetId) return
-    const ext = MessageBuilder.buildCmdExt({
-      action,
-      callId: snapshot.callId,
-      callerDevId: snapshot.callerDevId,
-      calleeDevId: this.deviceId,
-      result: action === 'answerCall' ? 'refuse' : undefined,
-    })
-
-    this.signalSender
-      .sendCmdMessage(targetId, 'singleChat', ext, {
-        deliverOnlineOnly: action === 'answerCall',
-      })
-      .catch((err) => {
-        this.logger.warn('[CallKitCore] 超时通知发送失败', {
-          action,
-          phase,
-          callId: snapshot.callId,
-          targetId,
-          err,
-        })
-      })
   }
 
   /**

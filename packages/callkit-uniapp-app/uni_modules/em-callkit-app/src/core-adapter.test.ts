@@ -194,18 +194,67 @@ describe('createUniappAppCallKit — rtcOwnership', () => {
     await callkit.dispose()
   })
 
-  it.each([undefined, 'configured'])('component 入房前校验 App ID，宿主兜底 %s', async defaultRtcAppId => {
+  it.each([undefined, 'configured'])('component 缺少 App ID 仍显示来电，宿主兜底 %s', async defaultRtcAppId => {
     const { client, handlers } = createMockClient()
     client.getRTCTokenInfo.mockResolvedValue({ appId: '', rtcUid: 789, rtcToken: 'test', expireAt: Date.now() + 60000 })
     const callkit = createUniappAppCallKit({ client: client as any, rtcOwnership: 'component', defaultRtcAppId })
     try {
       await Array.from(handlers.values())[0].onMessage(buildInviteMessage())
       const view = callkit.callUi!.getView()
-      expect(view.visible).toBe(Boolean(defaultRtcAppId))
+      expect(view.visible).toBe(true)
+      expect(view.ringing).toBe(true)
       if (defaultRtcAppId) expect(view.appId).toBe(defaultRtcAppId)
-      else expect(callkit.core.isIdle()).toBe(true)
+      await callkit.core.answerCall({ callId: 'call_1', accept: true })
+      await Array.from(handlers.values())[0].onMessage({
+        type: 'cmd', from: 'user_a', to: 'user_local', body: { action: 'rtcCall' },
+        ext: { action: 'confirmCallee', callId: 'call_1', callerDevId: 'dev_a',
+          calleeDevId: 'dev_me', result: 'accept', ts: Date.now(), msgType: 'rtcCallWithAgora' }
+      })
+      await new Promise(resolve => setTimeout(resolve, 0))
+      expect(callkit.callUi!.getView()).toMatchObject({ ringing: false, shouldJoin: Boolean(defaultRtcAppId) })
+      expect(client.getRTCTokenInfo).toHaveBeenCalledTimes(defaultRtcAppId ? 1 : 2)
+      expect(client.chatManager.sendMessage).toHaveBeenCalledTimes(2)
     } finally {
       await callkit.dispose()
+    }
+  })
+
+  it.each([true, false])('接听时重取 RTC 凭证，成功=%s', async success => {
+    const { client, handlers } = createMockClient()
+    const expired = { rtcToken: 'rtc_token', appId: 'app_x', rtcUid: 789, expireAt: Date.now() - 1 }
+    client.getRTCTokenInfo.mockResolvedValueOnce(expired)
+      .mockResolvedValueOnce(success ? { ...expired, expireAt: 3600 } : expired)
+    const events: string[] = []
+    const kit = createUniappAppCallKit({
+      client: client as any, rtcOwnership: 'component', onEvent: e => events.push(e.type)
+    })
+    const bus = { $on: vi.fn(), $off: vi.fn(), $emit: vi.fn(), showToast: vi.fn() }
+    vi.stubGlobal('uni', bus)
+    vi.useFakeTimers()
+    const detach = attachCallStageHost({ core: kit.core, callUi: kit.callUi! })
+    try {
+      const handler = Array.from(handlers.values())[0]
+      await handler.onMessage(buildInviteMessage())
+      expect(kit.core.canAccept()).toBe(true)
+      expect(bus.showToast).not.toHaveBeenCalled()
+      await kit.core.answerCall({ callId: 'call_1', accept: true })
+      await handler.onMessage({
+        type: 'cmd', from: 'user_a', to: 'user_local', body: { action: 'rtcCall' },
+        ext: { action: 'confirmCallee', callId: 'call_1', callerDevId: 'dev_a',
+          calleeDevId: 'dev_me', result: 'accept', ts: Date.now(), msgType: 'rtcCallWithAgora' }
+      })
+      await vi.advanceTimersByTimeAsync(2100)
+      expect(client.getRTCTokenInfo).toHaveBeenCalledTimes(2)
+      expect(kit.core.isIdle()).toBe(!success)
+      expect(kit.callUi!.getView()).toMatchObject({ visible: success, shouldJoin: success })
+      expect(bus.showToast).toHaveBeenCalledTimes(success ? 0 : 1)
+      expect(events.includes('callEnded')).toBe(!success)
+      expect(events.includes('callDurationUpdated')).toBe(success)
+    } finally {
+      detach()
+      await kit.dispose()
+      vi.useRealTimers()
+      vi.unstubAllGlobals()
     }
   })
 
@@ -310,5 +359,110 @@ describe('createUniappAppCallKit — rtcOwnership', () => {
       payload: { callId: 'c', callType: CALL_TYPE.AUDIO_1V1, channel: 'ch' }
     } as any)
     expect(callkit.callUi!.getView().visible).toBe(false)
+  })
+})
+
+describe('群通话追加邀请', () => {
+  async function setup(callType: typeof CALL_TYPE.AUDIO_MULTI | typeof CALL_TYPE.VIDEO_MULTI = CALL_TYPE.VIDEO_MULTI) {
+    const { client } = createMockClient()
+    const items = ['user_local', 'joined', 'waiting', 'new', 'new'].map(userId => ({ user: { userId } }))
+    const getMembers = vi.fn(async () => ({ items, hasMore: false }))
+    const getGroup = vi.fn(() => ({ getMembers }))
+    const kit = createUniappAppCallKit({
+      client: Object.assign(client, { groupManager: { getGroup } }) as any, rtcOwnership: 'component'
+    })
+    const bus = { $on: vi.fn(), $off: vi.fn(), $emit: vi.fn() }
+    vi.stubGlobal('uni', bus)
+    const detach = attachCallStageHost({ core: kit.core, callUi: kit.callUi! })
+    const handle = bus.$on.mock.calls.find(([event]) => event === CALL_STAGE_ACTION)![1]
+    await kit.core.inviteGroupCall({ groupId: 'g', participantIds: ['joined', 'waiting'], callType })
+    const callId = kit.core.getCurrentCallId()
+    const dispatch = (op: string, userId?: string) => handle({ callId, type: 'group-invite', op, userId })
+    const snapshot = () => bus.$emit.mock.calls[bus.$emit.mock.calls.length - 1][1]
+    const dispose = async () => { detach(); vi.unstubAllGlobals(); await kit.dispose() }
+    return { client, kit, callId, dispatch, snapshot, dispose, getGroup, getMembers }
+  }
+
+  it.each([CALL_TYPE.AUDIO_MULTI, CALL_TYPE.VIDEO_MULTI] as const)('通话类型 %s 在原频道多选并重邀未接听成员，连点只发一次', async callType => {
+    const { client, kit, callId, dispatch, snapshot, dispose, getGroup } = await setup(callType)
+    try {
+      await kit.callUi!.reportRtcEvent({ type: 'userJoined', payload: { uid: 12, userId: 'joined' } })
+      expect(snapshot().canInvite).toBe(true)
+      dispatch('open')
+      await vi.waitFor(() => expect(snapshot().invitePicker.loading).toBe(false))
+      expect(getGroup).toHaveBeenCalledWith('g')
+      expect(snapshot().invitePicker.rows.map((m: any) => m.userId)).toEqual(['waiting', 'new'])
+      expect(snapshot().invitePicker.rows[0].pending).toBe(true)
+      for (const id of ['user_local', 'joined', 'waiting', 'new', 'outsider']) dispatch('toggle', id)
+      expect(snapshot().invitePicker.count).toBe(2)
+      dispatch('send')
+      dispatch('send')
+      await vi.waitFor(() => expect(snapshot().invitePicker).toBeUndefined())
+      const calls = client.chatManager.createTextMessage.mock.calls
+      expect(calls).toHaveLength(2)
+      expect(calls[1][0]).toMatchObject({
+        conversationId: 'g', conversationType: 'groupChat', receiverList: ['waiting', 'new'],
+        ext: { callId, chatType: callType, channelName: calls[0][0].ext.channelName, invitedMembers: ['waiting', 'new'] }
+      })
+      expect(kit.core.isInCall()).toBe(true)
+      expect(client.getRTCTokenInfo).toHaveBeenCalledTimes(1)
+    } finally { await dispose() }
+  })
+
+  it('发送前复查入房状态，失败保留选择并可重试', async () => {
+    const { client, kit, dispatch, snapshot, dispose } = await setup()
+    try {
+      dispatch('open')
+      await vi.waitFor(() => expect(snapshot().invitePicker.loading).toBe(false))
+      dispatch('toggle', 'waiting')
+      dispatch('toggle', 'new')
+      await kit.callUi!.reportRtcEvent({ type: 'userJoined', payload: { uid: 42, userId: 'waiting' } })
+      client.chatManager.sendMessage.mockRejectedValueOnce(Error('offline'))
+      dispatch('send')
+      await vi.waitFor(() => expect(snapshot().invitePicker.error).toContain('失败'))
+      expect(snapshot().invitePicker.count).toBe(1)
+      dispatch('send')
+      await vi.waitFor(() => expect(snapshot().invitePicker).toBeUndefined())
+      expect(client.chatManager.createTextMessage.mock.calls[2][0].receiverList).toEqual(['new'])
+    } finally { await dispose() }
+  })
+
+  it('发送未完成时关闭重开面板仍保持发送锁', async () => {
+    const { client, dispatch, snapshot, dispose } = await setup(CALL_TYPE.AUDIO_MULTI)
+    try {
+      dispatch('open')
+      await vi.waitFor(() => expect(snapshot().invitePicker.loading).toBe(false))
+      dispatch('toggle', 'new')
+      let finish!: () => void
+      client.chatManager.sendMessage.mockImplementationOnce(async message => {
+        await new Promise<void>(resolve => { finish = resolve })
+        return message
+      })
+      dispatch('send')
+      await vi.waitFor(() => expect(finish).toBeDefined())
+      dispatch('close')
+      expect(snapshot().invitePicker).toBeUndefined()
+      dispatch('open')
+      expect(snapshot().invitePicker.sending).toBe(true)
+      dispatch('send')
+      expect(client.chatManager.sendMessage).toHaveBeenCalledTimes(2)
+      finish()
+      await vi.waitFor(() => expect(snapshot().invitePicker).toBeUndefined())
+      expect(client.chatManager.sendMessage).toHaveBeenCalledTimes(2)
+    } finally { await dispose() }
+  })
+
+  it('群成员加载失败可以重试，关闭后忽略迟到结果', async () => {
+    const { client, dispatch, snapshot, dispose, getMembers } = await setup()
+    try {
+      getMembers.mockRejectedValueOnce(Error('offline'))
+      dispatch('open')
+      await vi.waitFor(() => expect(snapshot().invitePicker.error).toContain('重试'))
+      dispatch('open')
+      dispatch('close')
+      await new Promise(resolve => setTimeout(resolve, 0))
+      expect(snapshot().invitePicker).toBeUndefined()
+      expect(client.chatManager.sendMessage).toHaveBeenCalledTimes(1)
+    } finally { await dispose() }
   })
 })

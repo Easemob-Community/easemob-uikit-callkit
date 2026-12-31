@@ -7,7 +7,7 @@
 		:reject-text="rejectText" @accept="$emit('accept')" @refuse="$emit('refuse')" @hangup="$emit('hangup')"
 		@audio-changed="$emit('audio-changed', $event)" @video-changed="$emit('video-changed', $event)"
 		@media-command-failed="$emit('media-command-failed', $event)" @rtc-report="$emit('rtc-report', $event)"
-		@join-failed="$emit('join-failed', $event)" @error="$emit('error', $event)" />
+		@invite-action="$emit('invite-action', $event)" @join-failed="$emit('join-failed', $event)" @error="$emit('error', $event)" />
 </template>
 
 <script>
@@ -32,13 +32,13 @@ export default {
 		},
 		acceptText: {
 			type: String,
-			default: '接听'
+			default: ''
 		},
 		rejectText: {
 			type: String,
-			default: '拒绝'
+			default: ''
 		}
 	},
-	emits: ['accept', 'refuse', 'hangup', 'audio-changed', 'video-changed', 'media-command-failed', 'rtc-report', 'join-failed', 'error']
+	emits: ['accept', 'refuse', 'hangup', 'audio-changed', 'video-changed', 'media-command-failed', 'rtc-report', 'invite-action', 'join-failed', 'error']
 }
 </script>

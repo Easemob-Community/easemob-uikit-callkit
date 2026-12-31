@@ -1,66 +1,60 @@
+import arrowRightSquareFill from '../../../callkit-static-assets/icons/arrow_right_square_fill.svg?raw'
+import boxes from '../../../callkit-static-assets/icons/boxes.svg?raw'
+import cameraFillArrows from '../../../callkit-static-assets/icons/camera_fill_arrows.svg?raw'
+import chevron4AllAround from '../../../callkit-static-assets/icons/chevron_4_all_around.svg?raw'
+import chevron4Cluster from '../../../callkit-static-assets/icons/chevron_4_cluster.svg?raw'
+import micOn from '../../../callkit-static-assets/icons/mic_on.svg?raw'
+import micSlash from '../../../callkit-static-assets/icons/mic_slash.svg?raw'
+import personAdd from '../../../callkit-static-assets/icons/person_add.svg?raw'
+import personAddFill from '../../../callkit-static-assets/icons/person_add_fill.svg?raw'
+import personDoubleFill from '../../../callkit-static-assets/icons/person_double_fill.svg?raw'
+import personMinus from '../../../callkit-static-assets/icons/person_minus.svg?raw'
+import personMinusFill from '../../../callkit-static-assets/icons/person_minus_fill.svg?raw'
+import personSingleFill from '../../../callkit-static-assets/icons/person_single_fill.svg?raw'
+import phoneHang from '../../../callkit-static-assets/icons/phone_hang.svg?raw'
+import phonePick from '../../../callkit-static-assets/icons/phone_pick.svg?raw'
+import speakerWave2 from '../../../callkit-static-assets/icons/speaker_wave_2.svg?raw'
+import speakerXmark from '../../../callkit-static-assets/icons/speaker_xmark.svg?raw'
+import videoCamera from '../../../callkit-static-assets/icons/video_camera.svg?raw'
+import videoCameraSlash from '../../../callkit-static-assets/icons/video_camera_slash.svg?raw'
+import videoCameraSplus from '../../../callkit-static-assets/icons/video_camera_splus.svg?raw'
+import videoCameraXmark from '../../../callkit-static-assets/icons/video_camera_xmark.svg?raw'
+
 /**
- * 群聊 UI 内联 SVG 图标注册表
- *
- * 不依赖 callkit-static-assets，避免跨包资源耦合。
+ * 处理 SVG 字符串，统一替换颜色为 currentColor
  */
-export interface CallKitIconDef {
-  viewBox: string
-  /** SVG 内部内容（path 等） */
-  body: string
-  /** 需要填充的图标 */
-  filled?: boolean
+function processSvg(svg: string): string {
+  // 1. 替换已有的固定颜色 fill
+  svg = svg.replace(/fill="#[0-9A-Fa-f]{3,6}"/g, 'fill="currentColor"')
+  // 2. 替换已有的固定颜色 stroke
+  svg = svg.replace(/stroke="#[0-9A-Fa-f]{3,6}"/g, 'stroke="currentColor"')
+  // 3. 给没有 fill 属性的 path 添加 fill="currentColor"（但保留 fill="none"）
+  svg = svg.replace(/<path(?![^>]*fill=)([^>]*)>/g, '<path fill="currentColor"$1>')
+  return svg
 }
 
-export const CALL_KIT_ICONS: Record<string, CallKitIconDef> = {
-  'mic-on': {
-    viewBox: '0 0 24 24',
-    body:
-      '<path d="M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3z"/><path d="M5 11a7 7 0 0 0 14 0"/><path d="M12 18v3"/><path d="M8.5 21h7"/>',
-  },
-  'mic-slash': {
-    viewBox: '0 0 24 24',
-    body:
-      '<path d="M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 5.2 2"/><path d="M5 11a7 7 0 0 0 11.2 5.6"/><path d="M19 11a7 7 0 0 1-.8 3.2"/><path d="M12 18v3"/><path d="M8.5 21h7"/><path d="M3 3l18 18"/>',
-  },
-  'video-camera': {
-    viewBox: '0 0 24 24',
-    body:
-      '<rect x="2.5" y="6" width="13" height="12" rx="2.5"/><path d="M15.5 10.5l5-3v9l-5-3z"/>',
-  },
-  'video-camera-xmark': {
-    viewBox: '0 0 24 24',
-    body:
-      '<rect x="2.5" y="6" width="13" height="12" rx="2.5"/><path d="M15.5 10.5l5-3v9l-5-3z"/><path d="M5.5 9.5l7 7"/><path d="M12.5 9.5l-7 7"/>',
-  },
-  'phone-hang': {
-    viewBox: '0 0 24 24',
-    filled: true,
-    body:
-      '<path d="M3.4 12.3c4.9-4.4 12.3-4.4 17.2 0l-3 3a1 1 0 0 1-1.2.2l-2.5-1.2a1 1 0 0 1-.55-1.12l.3-1.6a11.3 11.3 0 0 0-7.7 0l.3 1.6a1 1 0 0 1-.55 1.12l-2.5 1.2a1 1 0 0 1-1.2-.2z"/>',
-  },
-  'person-add-fill': {
-    viewBox: '0 0 24 24',
-    filled: true,
-    body:
-      '<circle cx="9" cy="7.5" r="4"/><path d="M9 13c-3.9 0-7 2.2-7 5v2h11.2A5.5 5.5 0 0 1 13 18.5 5.5 5.5 0 0 1 14.5 15H20v-2c0-2.8-3.1-5-7-5z"/><path d="M19 14v2.5h2.5v2H19V21h-2v-2.5h-2.5v-2H17V14z"/>',
-  },
-  'chevron-4-cluster': {
-    viewBox: '0 0 24 24',
-    body:
-      '<rect x="3" y="3" width="8" height="8" rx="1.5"/><rect x="13" y="3" width="8" height="8" rx="1.5"/><rect x="3" y="13" width="8" height="8" rx="1.5"/><rect x="13" y="13" width="8" height="8" rx="1.5"/>',
-  },
-  'chevron-4-all-around': {
-    viewBox: '0 0 24 24',
-    body:
-      '<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/><path d="M7 10v4"/><path d="M17 10v4"/>',
-  },
-  'speaker-wave-2': {
-    viewBox: '0 0 24 24',
-    body:
-      '<path d="M4 9.5v5h3.5L12 18V6L7.5 9.5z"/><path d="M15 9a4 4 0 0 1 0 6"/><path d="M17.5 6.5a8 8 0 0 1 0 11"/>',
-  },
-  close: {
-    viewBox: '0 0 24 24',
-    body: '<path d="M6 6l12 12"/><path d="M18 6L6 18"/>',
-  },
+export const iconRegistry: Record<string, string> = {
+  'arrow-right-square-fill': processSvg(arrowRightSquareFill),
+  boxes: processSvg(boxes),
+  'camera-fill-arrows': processSvg(cameraFillArrows),
+  'chevron-4-all-around': processSvg(chevron4AllAround),
+  'chevron-4-cluster': processSvg(chevron4Cluster),
+  'mic-on': processSvg(micOn),
+  'mic-slash': processSvg(micSlash),
+  'person-add': processSvg(personAdd),
+  'person-add-fill': processSvg(personAddFill),
+  'person-double-fill': processSvg(personDoubleFill),
+  'person-minus': processSvg(personMinus),
+  'person-minus-fill': processSvg(personMinusFill),
+  'person-single-fill': processSvg(personSingleFill),
+  'phone-hang': processSvg(phoneHang),
+  'phone-pick': processSvg(phonePick),
+  'speaker-wave-2': processSvg(speakerWave2),
+  'speaker-xmark': processSvg(speakerXmark),
+  'video-camera': processSvg(videoCamera),
+  'video-camera-slash': processSvg(videoCameraSlash),
+  'video-camera-splus': processSvg(videoCameraSplus),
+  'video-camera-xmark': processSvg(videoCameraXmark),
 }
+
+export const iconNames = Object.keys(iconRegistry) as string[]

@@ -73,6 +73,17 @@ describe('CallKitCore', () => {
     vi.useFakeTimers()
   })
 
+  it('拒绝空群呼及追加邀请，不发起凭证请求和信令', async () => {
+    const { core, client } = createCore()
+    await expect(core.inviteGroupCall({
+      groupId: 'group', participantIds: [], callType: CALL_TYPE.VIDEO_MULTI
+    })).rejects.toThrow('有效的群成员')
+    await expect(core.inviteMoreParticipants([])).rejects.toThrow('有效的群成员')
+    expect(client.getRTCToken).not.toHaveBeenCalled()
+    expect(client.send).not.toHaveBeenCalled()
+    await core.destroy()
+  })
+
   describe('inviteCall', () => {
     it('主叫发起单聊 → 发送 invite 消息 + 触发 statusChanged', async () => {
       const { core, client, events } = createCore()
@@ -806,7 +817,7 @@ describe('CallKitCore', () => {
       ['single', 'wrong-device'], ['group', 'wrong-device'],
       ['single', 'refuse'], ['group', 'refuse'],
       ['single', 'deviceConfirm'], ['group', 'deviceConfirm'],
-    ])('keeps the %s timeout for an invalid %s confirm and sends leave to the caller', async (kind, invalid) => {
+    ])('keeps the %s timeout for an invalid %s confirm without sending leaveCall', async (kind, invalid) => {
       const { core, client, events } = createCore()
       await receiveInvite(client, kind)
       await core.answerCall({ callId: core.getCurrentCallId(), accept: true })
@@ -829,9 +840,7 @@ describe('CallKitCore', () => {
       expect(events).toEqual([])
       await vi.advanceTimersByTimeAsync(10000)
       expect(core.getSingleCallState().status).toBe(CALL_STATUS.IDLE)
-      expect(sentMessages(client)).toEqual([
-        expect.objectContaining({ to: 'user_a', ext: expect.objectContaining({ action: 'leaveCall', callId: 'call_confirm' }) }),
-      ])
+      expect(client.send).not.toHaveBeenCalled()
       expect(events.filter((e) => e.type === 'callTimeout')).toHaveLength(1)
       expect(events.filter((e) => e.type === 'callEnded')).toHaveLength(1)
       expect(events.filter((e) => e.type === 'shouldJoinRtc')).toHaveLength(0)
@@ -984,12 +993,12 @@ describe('CallKitCore', () => {
       await core.destroy()
     })
 
-    it('全部被邀请人拒绝 → 自动结束群聊', async () => {
+    it.each([CALL_TYPE.AUDIO_MULTI, CALL_TYPE.VIDEO_MULTI])('全部被邀请人拒绝后仍能继续邀请（%s）', async (callType) => {
       const { core, client, events } = createCore()
       await core.inviteGroupCall({
         groupId: 'group_001',
         participantIds: ['user_b', 'user_c'],
-        callType: CALL_TYPE.VIDEO_MULTI,
+        callType,
       })
       const callId = core.getCurrentCallId()
       const state = core.getSingleCallState()
@@ -1012,32 +1021,62 @@ describe('CallKitCore', () => {
       expect(core.getSingleCallState().status).toBe(CALL_STATUS.IN_CALL)
       await reject('user_c')
 
-      expect(core.getSingleCallState().status).toBe(CALL_STATUS.IDLE)
+      expect(core.getSingleCallState().status).toBe(CALL_STATUS.IN_CALL)
       expect(core.getGroupCallParticipants().some((p) => p.userId === 'user_b' || p.userId === 'user_c')).toBe(false)
-      expect(events.filter((event) => event.type === 'callEnded')).toHaveLength(1)
+      expect(events.some((event) => event.type === 'callEnded' || event.type === 'shouldLeaveRtc')).toBe(false)
+      await core.inviteMoreParticipants(['user_d'])
+      expect(core.getGroupCallParticipants().find(p => p.userId === 'user_d')?.state).toBe('invited')
+      expect(core.getCurrentCallId()).toBe(callId)
+      await core.hangup()
+      expect(core.getSingleCallState().status).toBe(CALL_STATUS.IDLE)
       await core.destroy()
     })
 
-    it('群成员全部邀请超时 → 移除占位并自动结束', async () => {
+    it('邀请期限过后保留首批及追加邀请的成员，不触发离场', async () => {
       const { core, events } = createCore(undefined, 1000)
       await core.inviteGroupCall({
-        groupId: 'group_001',
-        participantIds: ['user_b', 'user_c'],
-        callType: CALL_TYPE.VIDEO_MULTI,
+        groupId: 'group_001', participantIds: ['user_b'], callType: CALL_TYPE.VIDEO_MULTI,
       })
+      await core.inviteMoreParticipants(['user_c'])
       events.length = 0
+      await vi.advanceTimersByTimeAsync(1100)
 
-      await vi.advanceTimersByTimeAsync(1000)
-
-      expect(core.getSingleCallState().status).toBe(CALL_STATUS.IDLE)
-      expect(core.getGroupCallParticipants().some((p) => p.userId === 'user_b' || p.userId === 'user_c')).toBe(false)
-      const ended = events.find((event) => event.type === 'callEnded') as any
-      expect(ended?.payload.reason).toBe(HANGUP_REASON.NO_RESPONSE)
-      expect(events.filter((event) => event.type === 'participantLeft').length).toBeGreaterThanOrEqual(2)
+      expect(core.getSingleCallState().status).toBe(CALL_STATUS.IN_CALL)
+      expect(core.getGroupCallParticipants().filter(p => p.state === 'invited').map(p => p.userId).sort())
+        .toEqual(['user_b', 'user_c'])
+      expect(events.some(e => e.type === 'callEnded' || e.type === 'participantLeft')).toBe(false)
       await core.destroy()
     })
 
-    it('最后一名已入房远端离开 → 即使还有未接听占位，本地也自动退出', async () => {
+    it.each([CALL_TYPE.AUDIO_MULTI, CALL_TYPE.VIDEO_MULTI])('接听信令跨过邀请期限仍能入房并收到挂断通知（%s）', async (callType) => {
+      const caller = createPeer('user_a', 'dev_a', 1000)
+      const callee = createPeer('user_b', 'dev_b', 1000)
+      await caller.core.inviteGroupCall({ groupId: 'group_001', participantIds: ['user_b'], callType })
+      const callId = caller.core.getCurrentCallId()
+      await getHandlerMap(callee.client).onTextMessage({ ...sentMessages(caller.client)[0], from: 'user_a' })
+      await vi.advanceTimersByTimeAsync(900)
+      await callee.core.answerCall({ callId, accept: true })
+      const answer = sentMessages(callee.client).find(m => m.ext.action === 'answerCall')
+      await vi.advanceTimersByTimeAsync(200)
+      await getHandlerMap(caller.client).onCmdMessage({ ...answer, from: 'user_b' })
+      const confirm = sentMessages(caller.client).find(m => m.ext.action === 'confirmCallee')
+      await getHandlerMap(callee.client).onCmdMessage({ ...confirm, from: 'user_a' })
+      expect(callee.core.getSingleCallState().status).toBe(CALL_STATUS.IN_CALL)
+      const member = () => caller.core.getGroupCallParticipants().find(p => p.userId === 'user_b')
+      expect(member()?.state).toBe('accepted')
+      caller.core.reportRtcEvent({ type: 'userJoined', payload: { uid: 22, userId: 'user_b' } })
+      expect(member()?.state).toBe('joinedRtc')
+
+      await caller.core.hangup()
+      const leave = sentMessages(caller.client).find(m => m.ext.action === 'leaveCall')
+      expect(leave).toMatchObject({ to: 'group_001', chatType: 'groupChat', receiverList: ['user_b'], ext: { callId } })
+      await getHandlerMap(callee.client).onCmdMessage({ ...leave, from: 'user_a' })
+      expect(callee.core.getSingleCallState().status).toBe(CALL_STATUS.IN_CALL)
+      await caller.core.destroy()
+      await callee.core.destroy()
+    })
+
+    it('最后一名已入房远端离开 → 保留通话及未接听占位', async () => {
       const { core, events } = createCore()
       await core.inviteGroupCall({
         groupId: 'group_001',
@@ -1051,8 +1090,8 @@ describe('CallKitCore', () => {
       expect(core.getGroupCallParticipants().find((p) => p.userId === 'user_c')?.state).toBe('invited')
       core.reportRtcEvent({ type: 'userLeft', payload: { uid: 9, userId: 'user_b' } })
 
-      expect(core.getSingleCallState().status).toBe(CALL_STATUS.IDLE)
-      expect(events.filter((event) => event.type === 'callEnded')).toHaveLength(1)
+      expect(core.getSingleCallState().status).toBe(CALL_STATUS.IN_CALL)
+      expect(events.some((event) => event.type === 'callEnded' || event.type === 'shouldLeaveRtc')).toBe(false)
       await core.destroy()
     })
   })
@@ -1200,6 +1239,27 @@ describe('CallKitCore', () => {
         },
       })
     }
+
+    it('已接通时发起人离开，收到 leaveCall 和 RTC 离场后仍留在原房间', async () => {
+      const { core, client, events } = createCore()
+      const callId = 'group_caller_left'
+      await joinGroupCallAsInCall(core, client, callId)
+      const payload = { uid: 9, userId: 'user_caller' }
+      core.reportRtcEvent({ type: 'userJoined', payload })
+      events.length = 0
+      await getHandlerMap(client).onCmdMessage({
+        action: 'rtcCall', from: 'user_caller',
+        ext: { action: 'leaveCall', callId, ts: Date.now(), msgType: 'rtcCallWithAgora' },
+      })
+      core.reportRtcEvent({ type: 'userLeft', payload })
+      await vi.advanceTimersByTimeAsync(2100)
+      expect(core.getGroupCallParticipants().some(p => p.userId === 'user_caller')).toBe(false)
+      expect(events.some(e => e.type === 'participantLeft')).toBe(true)
+      expect(events.some(e => e.type === 'callEnded' || e.type === 'shouldLeaveRtc')).toBe(false)
+      expect(core.getCurrentCallId()).toBe(callId)
+      expect(core.getSingleCallState().status).toBe(CALL_STATUS.IN_CALL)
+      await core.destroy()
+    })
 
     it('H1: 群聊 IN_CALL 中收到 callId 匹配的 cancelCall → 不误杀群通话', async () => {
       const { core, client, events } = createCore()
@@ -1542,7 +1602,6 @@ describe('CallKitCore', () => {
       const events: CallKitEvent[] = []
       const core = new CallKitCore({ imClient: client, rtcAdapter: adapter as any, onEvent: (e) => events.push(e) })
       if (phase === 'duration') {
-        // 保留 user_c 的未接听占位，避免“最后一人自动退出”提前结束通话。
         await core.inviteGroupCall({
           groupId: 'group_001', participantIds: ['user_b', 'user_c'], callType: CALL_TYPE.VIDEO_MULTI,
         })
@@ -1861,24 +1920,63 @@ describe('CallKitCore', () => {
     })
   })
 
-  describe('M-9 RTCUId 缺失', () => {
-    it.each(['single', 'group'])('%s 凭证异常时不发送邀请，释放外呼锁', async kind => {
-      const { core, client, events } = createCore()
-      const invite = () => kind === 'single'
-        ? core.inviteCall({ calleeUserId: 'user_b', callType: CALL_TYPE.VIDEO_1V1 })
-        : core.inviteGroupCall({ groupId: 'g', participantIds: ['user_b'], callType: CALL_TYPE.VIDEO_MULTI })
+  describe('RTC 凭证和信令隔离', () => {
+    it.each(['single', 'group'])('%s 凭证异常不阻止邀请，不发送结束信令', async kind => {
       for (const data of [{ RTCToken: ' ', RTCUId: 123 }, { RTCToken: 'ok' }, { RTCToken: 'ok', RTCUId: -1 },
-        { RTCToken: 'ok', RTCUId: 1, expireIn: 0 }]) {
-        vi.mocked(client.getRTCToken).mockResolvedValueOnce({ data } as any)
-        await expect(invite()).rejects.toThrow()
-        expect(core.isIdle()).toBe(true)
+        { RTCToken: 'ok', RTCUId: 0 }, { RTCToken: 'ok', RTCUId: 4294967296 }, { RTCToken: 'ok', RTCUId: 1, expireIn: 0 }]) {
+        const { core, client, events } = createCore()
+        vi.mocked(client.getRTCToken).mockResolvedValue({ data } as any)
+        if (kind === 'single') await core.inviteCall({ calleeUserId: 'user_b', callType: CALL_TYPE.VIDEO_1V1 })
+        else await core.inviteGroupCall({ groupId: 'g', participantIds: ['user_b'], callType: CALL_TYPE.VIDEO_MULTI })
+        await vi.advanceTimersByTimeAsync(0)
+        expect(sentMessages(client).map(m => m.ext.action)).toEqual(['invite'])
+        expect(events.some(e => e.type === 'callError' && e.payload.callId === core.getCurrentCallId())).toBe(true)
+        expect(events.some(e => e.type === 'shouldJoinRtc' || e.type === 'shouldPublishTracks')).toBe(false)
+        expect(client.getRTCToken).toHaveBeenCalledTimes(kind === 'single' ? 1 : 2)
+        await core.destroy()
       }
-      vi.mocked(client.getRTCToken).mockRejectedValueOnce(new Error('network'))
-      await expect(invite()).rejects.toThrow('network')
-      expect(client.send).not.toHaveBeenCalled()
-      expect(events.filter(e => e.type === 'callError' && e.payload.callId)).toHaveLength(5)
-      await invite()
-      expect(client.send).toHaveBeenCalledTimes(1)
+    })
+
+    it('凭证服务无响应时继续发送群邀请，补取超时不触发离场', async () => {
+      const { core, client, events } = createCore()
+      const pending = createDeferred<any>()
+      vi.mocked(client.getRTCToken).mockReturnValue(pending.promise)
+      const invite = core.inviteGroupCall({ groupId: 'g', participantIds: ['user_b'], callType: CALL_TYPE.VIDEO_MULTI })
+      await vi.advanceTimersByTimeAsync(1500)
+      await invite
+      expect(sentMessages(client).map(m => m.ext.action)).toEqual(['invite'])
+      await vi.advanceTimersByTimeAsync(10000)
+      pending.resolve({ data: { RTCToken: 'late', RTCUId: 9 } })
+      await vi.advanceTimersByTimeAsync(0)
+      expect(events.some(e => e.type === 'shouldJoinRtc' || e.type === 'callEnded')).toBe(false)
+      expect(client.getRTCToken).toHaveBeenCalledTimes(2)
+      expect(sentMessages(client)).toHaveLength(1)
+      await core.destroy()
+    })
+
+    it.each([2147483647, 2147483648, '4294967295'])('高位 UID %s 原值传递给 RTC', async uid => {
+      const { core, client, events } = createCore()
+      vi.mocked(client.getRTCToken).mockResolvedValue({ data: { RTCToken: 'ok', RTCUId: uid } } as any)
+      await core.inviteGroupCall({ groupId: 'g', participantIds: ['user_b'], callType: CALL_TYPE.AUDIO_MULTI })
+      expect(events).toContainEqual(expect.objectContaining({
+        type: 'shouldJoinRtc', payload: expect.objectContaining({ uid: Number(uid) }),
+      }))
+      expect(client.getRTCToken).toHaveBeenCalledTimes(1)
+      await core.destroy()
+    })
+
+    it.each(['hangup', 'switch', 'destroy'])('补取凭证期间 %s 后丢弃迟到结果', async action => {
+      const deferred = createDeferred<any>()
+      const { core, client, events } = createCore()
+      vi.mocked(client.getRTCToken).mockRejectedValueOnce(Error('network')).mockReturnValueOnce(deferred.promise)
+      await core.inviteGroupCall({ groupId: 'g', participantIds: ['user_b'], callType: CALL_TYPE.AUDIO_MULTI })
+      expect(client.getRTCToken).toHaveBeenCalledTimes(2)
+      if (action === 'hangup') await core.hangup()
+      if (action === 'switch') core.updateImClient(createMockIMClient())
+      if (action === 'destroy') await core.destroy()
+      deferred.resolve({ data: { RTCToken: 'stale', RTCUId: 23 } })
+      await vi.advanceTimersByTimeAsync(0)
+      expect(events.some(e => e.type === 'shouldJoinRtc' || e.type === 'shouldPublishTracks')).toBe(false)
       await core.destroy()
     })
 
@@ -1895,11 +1993,12 @@ describe('CallKitCore', () => {
       await core.destroy()
     })
 
-    it('入房前凭证意外丢失，回收状态并阻止后续媒体事件', async () => {
+    it('入房前凭证丢失且补取失败，只上报本地错误', async () => {
       const { core, client, events } = createCore()
       await core.inviteCall({ calleeUserId: 'user_b', callType: CALL_TYPE.VIDEO_1V1 })
       const state = core.getSingleCallState()
       core['rtcCredentials'].clear()
+      vi.mocked(client.getRTCToken).mockRejectedValueOnce(Error('offline'))
       await getHandlerMap(client).onCmdMessage({
         action: 'rtcCall',
         from: 'user_b',
@@ -1913,12 +2012,12 @@ describe('CallKitCore', () => {
         },
       })
 
-      expect(events.filter((e) => e.type === 'shouldJoinRtc')).toHaveLength(0)
-      const err = events.find((e) => e.type === 'callError') as any
-      expect(err.payload.type).toBe('rtcUidMissing')
-      expect(sentMessages(client).some(m => m.ext.action === 'leaveCall')).toBe(true)
-      expect(core.isIdle()).toBe(true)
-      expect(events.some(e => e.type === 'shouldPublishTracks')).toBe(false)
+      await vi.advanceTimersByTimeAsync(0)
+      expect(events.some(e => e.type === 'shouldJoinRtc' || e.type === 'shouldPublishTracks')).toBe(false)
+      expect(events.some(e => e.type === 'callError' && e.payload.type === 'rtcTokenFetchFailed')).toBe(true)
+      expect(sentMessages(client).map(m => m.ext.action)).toEqual(['invite', 'confirmCallee'])
+      expect(core.getSingleCallState().status).toBe(CALL_STATUS.IN_CALL)
+      await core.destroy()
     })
   })
 
@@ -2007,7 +2106,7 @@ describe('CallKitCore', () => {
       expect(incoming.payload.groupId).toBe('group_001')
     })
 
-    it('上一通 uid 不残留：本次服务端未返回 RTCUId → 拒绝来电', async () => {
+    it('上一通 uid 不残留：本次服务端未返回 RTCUId → 本地报错', async () => {
       const getRTCToken = vi
         .fn()
         .mockResolvedValueOnce({ data: { RTCToken: 'token_1', appId: 'app_1', RTCUId: 123 } })
@@ -2025,11 +2124,12 @@ describe('CallKitCore', () => {
       events.length = 0
       await getHandlerMap(client).onTextMessage(buildSingleInvite('call_s2'))
 
-      expect(events.some(e => e.type === 'incomingCall')).toBe(false)
       expect(events).toContainEqual(expect.objectContaining({
-        type: 'callError', payload: expect.objectContaining({ type: 'rtcUidMissing', callId: 'call_s2' })
+        type: 'incomingCall', payload: expect.objectContaining({ callId: 'call_s2', uid: undefined, token: '' }),
       }))
-      expect(core.isIdle()).toBe(true)
+      expect(events.some(e => e.type === 'callError' && e.payload.type === 'rtcUidMissing')).toBe(true)
+      expect(core.getSingleCallState().status).toBe(CALL_STATUS.ALERTING)
+      await core.destroy()
     })
   })
 
@@ -2126,7 +2226,7 @@ describe('CallKitCore', () => {
       await core.destroy()
     })
 
-    it.each(['single', 'group'])('cleans pending %s invites after token failure and allows a later retry', async (kind) => {
+    it.each(['single', 'group'])('%s 预取失败仍响铃，接听时补取并使用新凭证', async (kind) => {
       const token = createDeferred<any>()
       const client = createMockIMClient({
         getRTCToken: vi.fn().mockReturnValueOnce(token.promise).mockResolvedValue({
@@ -2145,15 +2245,22 @@ describe('CallKitCore', () => {
       expect(client.getRTCToken).toHaveBeenCalledTimes(1)
       expect(core['pendingIncomingInvites'].size).toBe(0)
       expect(events.filter((e) => e.type === 'callError')).toHaveLength(1)
-      expect(events.filter((e) => e.type === 'incomingCall')).toHaveLength(0)
-      expect(core.isIdle()).toBe(true)
-      expect(sentMessages(client).map(m => m.ext)).toEqual([
-        expect.objectContaining({ action: 'answerCall', result: 'refuse', callId: 'call_retry' })
-      ])
-      await handlers.onTextMessage(invite)
+      expect(events.filter((e) => e.type === 'incomingCall')).toHaveLength(1)
+      expect(sentMessages(client).map(m => m.ext.action)).toEqual(['alert'])
+      await core.answerCall({ callId: 'call_retry', accept: true })
+      await handlers.onCmdMessage({
+        action: 'rtcCall', from: 'user_a',
+        ext: { action: 'confirmCallee', callId: 'call_retry', callerDevId: 'dev_a',
+          calleeDevId: 'dev_web', result: 'accept', ts: Date.now() },
+      })
+      await vi.advanceTimersByTimeAsync(0)
       expect(client.getRTCToken).toHaveBeenCalledTimes(2)
+      expect(events).toContainEqual(expect.objectContaining({
+        type: 'shouldJoinRtc', payload: expect.objectContaining({ token: 'retry_token', uid: 303, appId: 'retry_app' }),
+      }))
       expect(core.getSingleCallState().token).toBe('retry_token')
-      expect(core['pendingIncomingInvites'].size).toBe(0)
+      expect(events.filter(e => e.type === 'shouldPublishTracks')).toHaveLength(1)
+      expect(sentMessages(client).map(m => m.ext.action)).toEqual(['alert', 'answerCall'])
       await core.destroy()
     })
 
@@ -2330,7 +2437,7 @@ describe('CallKitCore', () => {
     })
   })
 
-  describe('高优先级：超时双端收敛', () => {
+  describe('与 callkit-core 一致：超时仅回收本地通话', () => {
     const inviteFromCaller = async (caller: ReturnType<typeof createPeer>, callee: ReturnType<typeof createPeer>) => {
       await caller.core.inviteCall({ calleeUserId: 'user_b', callType: CALL_TYPE.VIDEO_1V1 })
       const invite = sentMessages(caller.client).find((msg) => msg.ext?.action === 'invite')
@@ -2343,40 +2450,23 @@ describe('CallKitCore', () => {
       return invite.ext.callId as string
     }
 
-    it('主叫 invite 超时发送 cancelCall，被叫收到后同步结束', async () => {
-      const caller = createPeer('user_a', 'dev_a', 1000)
-      const callee = createPeer('user_b', 'dev_b', 60000)
+    it.each(['caller', 'callee'])('%s 邀请超时不额外发送取消或拒绝信令', async role => {
+      const caller = createPeer('user_a', 'dev_a', role === 'caller' ? 1000 : 60000)
+      const callee = createPeer('user_b', 'dev_b', role === 'callee' ? 1000 : 60000)
       const callId = await inviteFromCaller(caller, callee)
-
+      const local = role === 'caller' ? caller : callee
+      vi.mocked(local.client.send).mockClear()
       await vi.advanceTimersByTimeAsync(1000)
-      const cancel = sentMessages(caller.client).find((msg) => msg.ext?.action === 'cancelCall')
-      expect(cancel).toBeDefined()
-      expect(caller.core.getSingleCallState().status).toBe(CALL_STATUS.IDLE)
-      expect(callee.core.getSingleCallState().status).toBe(CALL_STATUS.ALERTING)
-
-      await getHandlerMap(callee.client).onCmdMessage({ ...cancel, from: 'user_a', to: 'user_b' })
-      expect(callee.core.getSingleCallState().status).toBe(CALL_STATUS.IDLE)
-      expect(callee.events.some((e) => e.type === 'callEnded' && (e as any).payload.callId === callId)).toBe(true)
+      expect(local.client.send).not.toHaveBeenCalled()
+      expect(local.core.isIdle()).toBe(true)
+      expect(local.events).toContainEqual(expect.objectContaining({
+        type: 'callEnded', payload: expect.objectContaining({ callId, reason: HANGUP_REASON.NO_RESPONSE }),
+      }))
+      await caller.core.destroy()
+      await callee.core.destroy()
     })
 
-    it('被叫 invite 超时发送 answerCall refuse，主叫收到后同步结束', async () => {
-      const caller = createPeer('user_a', 'dev_a', 60000)
-      const callee = createPeer('user_b', 'dev_b', 1000)
-      await inviteFromCaller(caller, callee)
-
-      await vi.advanceTimersByTimeAsync(1000)
-      const answer = sentMessages(callee.client).find(
-        (msg) => msg.ext?.action === 'answerCall' && msg.ext?.result === 'refuse'
-      )
-      expect(answer).toBeDefined()
-      expect(callee.core.getSingleCallState().status).toBe(CALL_STATUS.IDLE)
-      expect(caller.core.getSingleCallState().status).toBe(CALL_STATUS.INVITING)
-
-      await getHandlerMap(caller.client).onCmdMessage({ ...answer, from: 'user_b', to: 'user_a' })
-      expect(caller.core.getSingleCallState().status).toBe(CALL_STATUS.IDLE)
-    })
-
-    it('confirmCallee 超时由被叫发送 leaveCall，主叫不再滞留 IN_CALL', async () => {
+    it('confirmCallee 超时不发送 leaveCall', async () => {
       const caller = createPeer('user_a', 'dev_a')
       const callee = createPeer('user_b', 'dev_b')
       const callId = await inviteFromCaller(caller, callee)
@@ -2389,15 +2479,13 @@ describe('CallKitCore', () => {
       expect(caller.core.getSingleCallState().status).toBe(CALL_STATUS.IN_CALL)
       expect(callee.core.getSingleCallState().status).toBe(CALL_STATUS.ALERTING)
 
-      // 故意不投递主叫的 confirmCallee，被叫等待超时后必须通知主叫。
+      vi.mocked(callee.client.send).mockClear()
       await vi.advanceTimersByTimeAsync(10000)
-      const leave = sentMessages(callee.client).find((msg) => msg.ext?.action === 'leaveCall')
-      expect(leave).toBeDefined()
-      expect(callee.core.getSingleCallState().status).toBe(CALL_STATUS.IDLE)
+      expect(callee.client.send).not.toHaveBeenCalled()
+      expect(callee.core.isIdle()).toBe(true)
       expect(caller.core.getSingleCallState().status).toBe(CALL_STATUS.IN_CALL)
-
-      await getHandlerMap(caller.client).onCmdMessage({ ...leave, from: 'user_b', to: 'user_a' })
-      expect(caller.core.getSingleCallState().status).toBe(CALL_STATUS.IDLE)
+      await caller.core.destroy()
+      await callee.core.destroy()
     })
   })
 })

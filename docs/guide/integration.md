@@ -17,7 +17,7 @@ App 插件支持 Android 和 iOS 原生应用。每个工程只安装对应的�
 | 当前项目 | Web | App |
 | --- | --- | --- |
 | 还没有 IM 连接 | [初始化 ChatClient](./quickstart#初始化与登录-im)，登录成功后挂载 Provider | 用 [createCallKitHost](../api/host/create-callkit-host) 登录并管理通话页 |
-| 已有 IM SDK 5.x 连接 | 把已登录且注册了 ChatManager 的客户端传给 [Provider](../components/provider) | 用 [createUniappAppCallKit 和 attachCallStageHost](./advanced#复用宿主已有-chatclient) 接入已有连接 |
+| 已有 IM SDK 5.x 连接 | 把已登录且注册了 ChatManager 的客户端传给 [Provider](../components/provider) | 用 [createUniappAppCallKit 和 attachCallWindow](./advanced#复用宿主已有-chatclient) 接入已有连接 |
 
 如果已使用单群聊 UIKit，先确认使用的是 Web SDK 5.x 适配器。传入底层 `ChatClient`，不要传入 UIKit 的 Store 或适配器对象。
 
@@ -36,6 +36,6 @@ App 插件支持 Android 和 iOS 原生应用。每个工程只安装对应的�
 | --- | --- |
 | 能聊天，收不到来电 | 两端是否使用同一 AppKey、不同用户 ID？Web 是否注册 ChatManager 并挂载 [InvitationNotification](../components/invitation-notification)？ |
 | Web 有画面但听不到声音 | 检查对方是否静音。浏览器拦截自动播放时，点击窗口中的「恢复声音」。 |
-| App 能收到邀请，通话页没打开 | 核对 `pages.json` 和 `callPageUrl`。自定义导航失败后调用 [markCallPageClosed](../api/host/create-callkit-host) 解除导航锁。 |
+| App 能收到邀请，通话页没打开 | 先确认是否启用了[来电栏](./call-window)。检查 `pages.json` 和 `callPageUrl`，通过 [onNavigationFailed](../api/host/create-callkit-host) 记录跳转失败原因。 |
 | App 已打开通话页但没有画面 | 检查[原生模块与权限](./native-adaptation)，再对照[事件桥模板](./advanced)检查页面是否收到视图数据。 |
 | Web 群呼中无法追加邀请 | 检查 [GroupCall](../components/group-call) 的 `members` 是否包含未入会成员。被叫接听后也要加载成员列表。 |

@@ -34,4 +34,4 @@ features:
 | uni-app x · Android / iOS | `em-callkit-app-x` | [注册 .uvue 通话页](./guide/quickstart-uniapp-x) |
 | 传统 uni-app · Android / iOS | `em-callkit-app` | [注册 .nvue 通话页](./guide/quickstart-uniapp) |
 
-已有聊天功能？先看[如何复用登录连接](./guide/integration)，再按需接入[群聊邀请](./guide/calling#群组多人通话与追加邀请)、[通话事件](./api/composables/use-callkit-events)或[主题定制](./guide/theme)。
+已有聊天功能？先看[如何复用登录连接](./guide/integration)，再按需接入[群聊邀请](./guide/calling#群组多人通话与追加邀请)、[App 来电栏与小窗](./guide/call-window)、[通话事件](./api/composables/use-callkit-events)或[主题定制](./guide/theme)。

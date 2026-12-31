@@ -1,3 +1,5 @@
+/// <reference types="vite/client" />
+
 /**
  * 构建期注入的全局常量（由 vite.config.ts / playground/vite.config.ts 的 define 提供）。
  *

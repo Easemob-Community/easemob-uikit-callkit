@@ -1,13 +1,9 @@
-/**
- * CallKit 静态资源配置
- *
- * 默认使用本地资源路径（/callkit-static-assets/），业务方可传自定义 URL。
- * 与 SDK4 版本保持相同的资源约定，便于直接复用现有静态资源。
- */
+import backgroundImage from '../callkit-static-assets/images/callkit_bg.png'
 
 const LOCAL_BASE_URL = '/callkit-static-assets'
 
-export const DEFAULT_BACKGROUND_IMAGE = `${LOCAL_BASE_URL}/images/callkit_bg.png`
+// Vite 库构建内联默认背景，宿主仍可通过 backgroundImage 覆盖。
+export const DEFAULT_BACKGROUND_IMAGE = backgroundImage
 
 export const ICONS = {
   MIC_ON: `${LOCAL_BASE_URL}/icons/mic_on.svg`,

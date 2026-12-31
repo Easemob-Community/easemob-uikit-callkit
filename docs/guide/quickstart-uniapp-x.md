@@ -16,6 +16,8 @@
 
 ## 安装插件与依赖
 
+CallKit 1.1.2 需使用 `em-agora-rtc-uts-x` 1.1.3 或更高版本，首次接入或从 1.0.x 升级时请重新制作自定义基座。从 1.1.0 或 1.1.1 升级无需重做基座。
+
 ### 1. 导入 `uni_modules` 插件
 
 从 DCloud 插件市场打开 [em-callkit-app-x（id=31215）](https://ext.dcloud.net.cn/plugin?id=31215)，点击「下载插件并导入 HBuilderX」。HBuilderX 会按 `uni_modules.dependencies` 自动拉取匹配的原生声网插件 `em-agora-rtc-uts-x`：
@@ -33,11 +35,11 @@ HBuilderX 不会自动安装 npm 依赖，需在宿主项目根目录执行（�
 ::: code-group
 
 ```bash [npm]
-npm install "easemob-websdk@^5" "@easemob-community/callkit-core-v5@^0.1.0"
+npm install "easemob-websdk@^5" "@easemob-community/callkit-core-v5@^0.2.1"
 ```
 
 ```bash [pnpm]
-pnpm add "easemob-websdk@^5" "@easemob-community/callkit-core-v5@^0.1.0"
+pnpm add "easemob-websdk@^5" "@easemob-community/callkit-core-v5@^0.2.1"
 ```
 
 :::
@@ -82,7 +84,7 @@ pnpm add "easemob-websdk@^5" "@easemob-community/callkit-core-v5@^0.1.0"
 
 ```ts
 import { CALL_TYPE } from '@easemob-community/callkit-core-v5'
-import { createCallKitHost } from '@/uni_modules/em-callkit-app-x'
+import { createCallKitHost } from '@/uni_modules/em-callkit-app-x/index'
 
 // common/callkit.ts
 let host: Awaited<ReturnType<typeof createCallKitHost>> | undefined
@@ -113,10 +115,14 @@ export async function disconnect() {
 
 ### 方式二：复用已有 ChatClient（与 uniApp UIKit 共存）
 
-若宿主已通过 [uniApp UIKit](/uniapp/guide/quickstart) 或自研聊天模块登录了 `ChatClient`，请使用 `createUniappAppCallKit` + `attachCallStageHost` 复用同一连接，**严禁重复调用 `createCallKitHost` 登录同一账号**。完整接入代码见 [连接复用与事件桥](./advanced#复用宿主已有-chatclient)。
+若宿主已通过 [uniApp UIKit](/uniapp/guide/quickstart) 或自研聊天模块登录了 `ChatClient`，请使用 `createUniappAppCallKit` + `attachCallWindow` 复用同一连接，**严禁重复调用 `createCallKitHost` 登录同一账号**。完整接入代码见 [连接复用与事件桥](./advanced#复用宿主已有-chatclient)。
 
 > [!IMPORTANT]
 > HBuilderX 标准基座不含 Agora 原生模块。完成代码接入并按 [原生权限与自定义基座](./native-adaptation) 配置 `AndroidManifest.xml` 与 `Info.plist` 后，**必须重新制作自定义调试基座**再运行到真机。
+
+## 可选功能
+
+默认来电打开全屏通话页。需要在当前页接听或通话中切回聊天时，按[前台来电栏与通话小窗](./call-window)配置业务页浮层。升级旧工程时请同步替换通话页模板，保留群聊邀请、入房失败和收起窗口的处理逻辑。
 
 ## 下一步
 

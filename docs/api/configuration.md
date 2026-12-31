@@ -29,6 +29,7 @@ const initConfig: CallKitV5InitConfig = {
 | --- | --- |
 | 登录 IM、设置通话页路径、监听断线 | [createCallKitHost](./host/create-callkit-host) |
 | 复用已登录连接、指定 RTC 引擎由谁管理 | [createUniappAppCallKit](./host/create-uniapp-app-callkit) |
+| 管理 App 来电栏、全屏页与小窗 | [attachCallWindow](./host/attach-call-stage-host#window) |
 | 连接业务逻辑与独立通话页 | [attachCallStageHost](./host/attach-call-stage-host) |
 | 调整配色、接听文案和群聊列数 | [EmCallStage](../components/em-call-stage#api) |
 | 声明设备权限和打包原生插件 | [原生权限与自定义基座](../guide/native-adaptation) |

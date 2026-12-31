@@ -1,40 +1,75 @@
 <template>
-  <div class="group-member-list">
+  <div class="member-list-container" role="dialog" :aria-label="title">
     <div class="member-list-header">
-      <span>{{ title }}</span>
-      <button class="member-list-close" type="button" @click="emit('close')">
-        <CallKitIcon name="close" :width="16" :height="16" />
+      <h3>{{ title }}</h3>
+      <button type="button" class="close-btn" aria-label="关闭" @click="emit('close')">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <line x1="18" y1="6" x2="6" y2="18" />
+          <line x1="6" y1="6" x2="18" y2="18" />
+        </svg>
       </button>
     </div>
-
-    <div class="member-list-body">
-      <div v-if="loading" class="member-list-empty">加载中...</div>
-      <div v-else-if="!candidates.length" class="member-list-empty">暂无可邀请成员</div>
-      <label
-        v-for="member in candidates"
-        :key="member.userId"
-        class="member-item"
-        :class="{ 'is-disabled': disabledIds.has(member.userId) }"
-      >
-        <input
-          type="checkbox"
-          :value="member.userId"
-          :disabled="disabledIds.has(member.userId)"
-          :checked="selectedIds.includes(member.userId)"
-          @change="toggle(member.userId)"
-        />
-        <span class="member-avatar">
-          <img v-if="member.avatarUrl" :src="member.avatarUrl" :alt="member.nickname" />
-          <span v-else>{{ (member.nickname || member.userId).slice(0, 1).toUpperCase() }}</span>
-        </span>
-        <span class="member-name">{{ member.nickname || member.userId }}</span>
-      </label>
+    <div class="member-list-content">
+      <div v-if="loading" class="loading-state">
+        <div class="spinner" />
+        <span>加载中...</span>
+      </div>
+      <div v-else-if="candidates.length === 0" class="empty-state">
+        <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" />
+          <circle cx="9" cy="7" r="4" />
+          <path d="M23 21v-2a4 4 0 0 0-3-3.87" />
+          <path d="M16 3.13a4 4 0 0 1 0 7.75" />
+        </svg>
+        <span>暂无可选成员</span>
+      </div>
+      <div v-else class="list">
+        <div
+          v-for="member in candidates"
+          :key="member.userId"
+          class="member-item"
+          :class="{
+            selected: selectedIds.includes(member.userId),
+            disabled: disabledIds.has(member.userId) && !invitingUserIds.includes(member.userId),
+            inviting: invitingUserIds.includes(member.userId)
+          }"
+          role="checkbox"
+          :tabindex="disabledIds.has(member.userId) ? -1 : 0"
+          :aria-disabled="disabledIds.has(member.userId)"
+          :aria-checked="selectedIds.includes(member.userId)"
+          @keydown.space.prevent="toggle(member.userId)"
+          @click="toggle(member.userId)"
+        >
+          <div class="member-avatar-wrap">
+            <img v-if="member.avatarUrl" :src="member.avatarUrl" class="member-avatar" />
+            <div v-else class="member-avatar-fallback" :style="{ background: getAvatarGradient(member.userId) }">
+              {{ (member.nickname || member.userId).slice(0, 1).toUpperCase() }}
+            </div>
+          </div>
+          <span class="name">{{ member.nickname || member.userId }}</span>
+          <div class="status">
+            <span v-if="disabledIds.has(member.userId) && !invitingUserIds.includes(member.userId)" class="status-text">已在通话中</span>
+            <span v-else-if="invitingUserIds.includes(member.userId)" class="status-text inviting">
+              <span class="mini-spinner" />
+              邀请中
+            </span>
+            <div v-else class="custom-checkbox" :class="{ checked: selectedIds.includes(member.userId) }">
+              <svg v-if="selectedIds.includes(member.userId)" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+                <polyline points="20 6 9 17 4 12" />
+              </svg>
+            </div>
+          </div>
+        </div>
+      </div>
     </div>
-
     <div class="member-list-footer">
-      <button class="member-cancel" type="button" @click="emit('close')">取消</button>
-      <button class="member-confirm" type="button" :disabled="!selectedIds.length" @click="confirm">
-        邀请{{ selectedIds.length ? `(${selectedIds.length})` : '' }}
+      <button type="button" class="cancel-btn" @click="emit('close')">取消</button>
+      <button
+        type="button" class="invite-btn"
+        :disabled="selectedIds.length === 0"
+        @click="confirm"
+      >
+        确定{{ selectedIds.length > 0 ? ` (${selectedIds.length})` : '' }}
       </button>
     </div>
   </div>
@@ -45,19 +80,21 @@ import { computed, onMounted, ref, watch } from 'vue'
 import { useChatClientStore } from '../../../store/chatClient'
 import { logger } from '../../../utils/logger'
 import type { GroupMember } from '../types'
-import CallKitIcon from './CallKitIcon.vue'
+import { getAvatarGradient } from './avatarGradient'
 
 const props = withDefaults(
   defineProps<{
     groupId?: string
     members?: GroupMember[]
     existingUserIds?: string[]
+    invitingUserIds?: string[]
     title?: string
   }>(),
   {
     groupId: '',
     members: () => [],
     existingUserIds: () => [],
+    invitingUserIds: () => [],
     title: '邀请成员',
   }
 )
@@ -75,7 +112,11 @@ const selectedIds = ref<string[]>([])
 
 const sourceMembers = computed(() => (props.members.length ? props.members : fetchedMembers.value))
 
-const disabledIds = computed(() => new Set(props.existingUserIds))
+const disabledIds = computed(() => new Set([...props.existingUserIds, ...props.invitingUserIds]))
+
+watch(disabledIds, (ids) => {
+  selectedIds.value = selectedIds.value.filter((id) => !ids.has(id))
+})
 
 const candidates = computed(() =>
   sourceMembers.value.filter((member) => member.userId && member.userId !== '')
@@ -141,131 +182,4 @@ onMounted(() => {
 })
 </script>
 
-<style scoped>
-.group-member-list {
-  width: 340px;
-  max-width: 100%;
-  max-height: 70vh;
-  display: flex;
-  flex-direction: column;
-  border-radius: 14px;
-  background: #1b1e2a;
-  overflow: hidden;
-  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.5);
-}
-
-.member-list-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 14px 16px;
-  font-size: 15px;
-  font-weight: 600;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
-}
-
-.member-list-close {
-  width: 28px;
-  height: 28px;
-  border: none;
-  border-radius: 6px;
-  background: rgba(255, 255, 255, 0.08);
-  color: #fff;
-  cursor: pointer;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.member-list-body {
-  flex: 1;
-  min-height: 120px;
-  overflow-y: auto;
-  padding: 8px;
-}
-
-.member-list-empty {
-  padding: 32px 0;
-  text-align: center;
-  font-size: 13px;
-  color: rgba(255, 255, 255, 0.5);
-}
-
-.member-item {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 8px 10px;
-  border-radius: 8px;
-  cursor: pointer;
-}
-
-.member-item:hover {
-  background: rgba(255, 255, 255, 0.06);
-}
-
-.member-item.is-disabled {
-  opacity: 0.45;
-  cursor: not-allowed;
-}
-
-.member-avatar {
-  width: 32px;
-  height: 32px;
-  border-radius: 50%;
-  background: rgba(255, 255, 255, 0.12);
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 13px;
-  font-weight: 600;
-  overflow: hidden;
-  flex-shrink: 0;
-}
-
-.member-avatar img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-}
-
-.member-name {
-  font-size: 13px;
-  color: #fff;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.member-list-footer {
-  display: flex;
-  gap: 10px;
-  padding: 12px 16px;
-  border-top: 1px solid rgba(255, 255, 255, 0.08);
-}
-
-.member-cancel,
-.member-confirm {
-  flex: 1;
-  height: 36px;
-  border: none;
-  border-radius: 8px;
-  cursor: pointer;
-  font-size: 13px;
-}
-
-.member-cancel {
-  background: rgba(255, 255, 255, 0.1);
-  color: #fff;
-}
-
-.member-confirm {
-  background: #6d5efc;
-  color: #fff;
-}
-
-.member-confirm:disabled {
-  opacity: 0.45;
-  cursor: not-allowed;
-}
-</style>
+<style scoped src="./EasemobChatGroupMemberList.css"></style>

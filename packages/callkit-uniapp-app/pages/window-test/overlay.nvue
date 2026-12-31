@@ -1,0 +1,20 @@
+<template>
+	<em-call-overlay :active="active" />
+</template>
+<script>
+import EmCallOverlay from '@/uni_modules/em-callkit-app/components/em-call-overlay/em-call-overlay.nvue'
+
+export default {
+	components: { EmCallOverlay },
+	data() { return { active: false } },
+	mounted() {
+		uni.$on('em-callkit:surface', this.setActive)
+		uni.$emit('em-callkit:surface-ready')
+	},
+	beforeUnmount() { uni.$off('em-callkit:surface', this.setActive) },
+	beforeDestroy() { uni.$off('em-callkit:surface', this.setActive) },
+	methods: {
+		setActive(id) { this.active = id === 'call-overlay-window-test' }
+	}
+}
+</script>

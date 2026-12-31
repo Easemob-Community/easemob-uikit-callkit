@@ -2,7 +2,7 @@
   "id": "em-callkit-app",
   "name": "em-callkit-app",
   "displayName": "环信 CallKit SDK5（uni-app）",
-  "version": "1.0.7",
+  "version": "1.1.2",
   "description": "环信 CallKit SDK5 音视频通话插件，适用传统 uni-app nvue App",
   "main": "index.ts",
   "types": "index.ts",
@@ -17,12 +17,12 @@
   "author": "Easemob",
   "repository": "https://github.com/Easemob-Community/easemob-uikit-callkit/tree/dev/packages/callkit-uniapp-app",
   "engines": {
-    "HBuilderX": "^4.31",
-    "uni-app": "^4.31",
+    "HBuilderX": "^5.34",
+    "uni-app": "^5.34",
     "uni-app-x": ""
   },
   "dependencies": {
-    "@easemob-community/callkit-core-v5": "^0.2.0"
+    "@easemob-community/callkit-core-v5": "^0.2.1"
   },
   "peerDependencies": {
     "easemob-websdk": "^5.0.0"
@@ -38,7 +38,7 @@
           "vue": {
             "vue2": "x",
             "vue3": {
-              "extVersion": "1.0.7",
+              "extVersion": "1.1.2",
               "minVersion": ""
             }
           },
@@ -49,16 +49,16 @@
           "app": {
             "vue": "x",
             "nvue": {
-              "extVersion": "1.0.7",
+              "extVersion": "1.1.2",
               "minVersion": ""
             },
             "android": {
               "minVersion": "21",
-              "extVersion": "1.0.7"
+              "extVersion": "1.1.2"
             },
             "ios": {
               "minVersion": "16",
-              "extVersion": "1.0.7"
+              "extVersion": "1.1.2"
             },
             "harmony": "x"
           },
@@ -108,8 +108,8 @@
     },
     "npmurl": "",
     "vapor": "x",
-    "darkmode": "x",
-    "i18n": "x",
+    "darkmode": "y",
+    "i18n": "y",
     "widescreen": "x"
   }
 }
