@@ -1,6 +1,8 @@
 # em-callkit-app-x
 
-> **1.1.0 升级提示**　业务 API 请从 `@/uni_modules/em-callkit-app-x/index` 导入。插件根路径供 UTS 使用。请同步更新通话页模板并重做自定义基座。
+> **1.1.1 升级提示**　修复群通话重复邀请问题。从 1.1.0 升级无需更新 Core、RTC 插件或重新制作自定义基座。
+>
+> **从 1.0.x 升级**　业务 API 请从 `@/uni_modules/em-callkit-app-x/index` 导入。插件根路径供 UTS 使用。请同步更新通话页模板并重做自定义基座。
 
 环信 CallKit SDK 5 的 UniApp X App 适配插件，提供一对一/群语音视频通话 UI、IM 与 Core 桥接、通话页状态中继和 Agora RTC 会话能力。插件使用 `.uvue`、composable 与 `em-agora-rtc-uts-x`，**仅适用于开启蒸汽模式（Vapor）的 UniApp X App 工程**。
 
@@ -55,8 +57,8 @@ const host = await createCallKitHost({
 | iOS | iOS 16 及以上 |
 | 页面类型 | `.uvue` |
 | 运行方式 | 自定义基座或正式 App 安装包 |
-| CallKit 插件版本 | 1.1.0 |
-| RTC 依赖版本 | 1.1.3 或兼容的更新版本。原生小窗由 CallKit 提供，需重新制作自定义基座 |
+| CallKit 插件版本 | 1.1.1 |
+| RTC 依赖版本 | 1.1.3 或兼容的更新版本。原生小窗由 CallKit 提供，首次接入或从 1.0.x 升级需重新制作自定义基座 |
 
 不支持 H5、小程序、鸿蒙 NEXT、传统 nvue 页面和 Vue 2。插件不包含后台保活、系统来电、PushKit/CallKit、应用被杀后的唤醒或 RTC Token 自动续期。
 
@@ -418,7 +420,7 @@ icons: {
 }
 ```
 
-请使用配套的 RTC 1.1.3 或更高版本。原生小窗由 CallKit 的 `utssdk` 实现，直接复用 RTC 的视频渲染接口。升级后将业务导入路径改为 `@/uni_modules/em-callkit-app-x/index`，插件根路径留给 UTS 原生接口。请重新制作包含 CallKit 和 Agora 的自定义基座并重新打包发行，仅更新 JS 无法添加原生模块。
+请使用配套的 RTC 1.1.3 或更高版本。原生小窗由 CallKit 的 `utssdk` 实现，直接复用 RTC 的视频渲染接口。从 1.0.x 升级时将业务导入路径改为 `@/uni_modules/em-callkit-app-x/index`，插件根路径留给 UTS 原生接口。首次接入或从 1.0.x 升级时，请重新制作包含 CallKit 和 Agora 的自定义基座并重新打包发行，仅更新 JS 无法添加原生模块。
 
 - Android 8+ 使用 TYPE_APPLICATION_OVERLAY，具备跨应用显示能力。只在需要该功能的宿主 AndroidManifest.xml 声明 `<uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />`。插件自身不合入该权限。系统设置返回后重新检查授权。需要严格限制在应用内时请在 Android 选择 `page`。
 - iOS 小窗挂载于通话所在 UIWindow，复用当前引擎渲染远端 UIView。仅用于前台，不启用系统 PiP 或后台摄像头。

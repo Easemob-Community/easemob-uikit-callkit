@@ -16,7 +16,7 @@
 
 | 项目 | 当前配置 |
 |---|---|
-| CallKit 插件 | `em-callkit-app-x` 1.1.0 |
+| CallKit 插件 | `em-callkit-app-x` 1.1.1 |
 | RTC 插件 | `em-agora-rtc-uts-x` 1.1.3 |
 | IM SDK | `easemob-websdk` 5.x |
 | Core | `@easemob-community/callkit-core-v5` 0.2.1 |
@@ -279,7 +279,7 @@ pnpm test
 pnpm build:plugins
 ```
 
-1.1.0 组包前，App 插件的 349 项自动化测试全部通过。原生音视频、悬浮栏和小窗仍需在真机上验证。
+1.1.1 组包前，App 插件的 352 项自动化测试全部通过。原生音视频、悬浮栏和小窗仍需在真机上验证。
 
 ## 12. 真机验收矩阵
 

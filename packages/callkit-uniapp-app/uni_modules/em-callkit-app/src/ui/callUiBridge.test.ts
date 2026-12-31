@@ -348,6 +348,22 @@ describe('createCallUiBridge', () => {
     return { bridge, raw }
   }
 
+  it('群成员退房后忽略迟到的音视频事件，重新入房后恢复资料和媒体事件', async () => {
+    const { bridge, raw } = createGroupCallee(() => 'user_a')
+    const report = (type: 'userJoined' | 'userLeft' | 'userAudioMuted' | 'userVideoMuted') =>
+      bridge.reportRtcEvent({ type, payload: { uid: 2, userId: 'user_a' } })
+    await report('userJoined')
+    await report('userLeft')
+    await Promise.all([report('userAudioMuted'), report('userVideoMuted')])
+    expect(bridge.getView().groupRtcProfiles['2']).toBeUndefined()
+    await report('userJoined')
+    await report('userAudioMuted')
+    expect(bridge.getView().groupRtcProfiles['2'].userId).toBe('user_a')
+    expect(raw.reportRtcEvent.mock.calls.map(([event]) => event.type)).toEqual([
+      'userJoined', 'userLeft', 'userJoined', 'userAudioMuted'
+    ])
+  })
+
   it.each([[1, 2], [2, 1]])('群聊被叫按 UID 映射同名成员，入房顺序 %i → %i', async (first, second) => {
     const { bridge } = createGroupCallee((uid) => uid === 1 ? 'user_a' : 'user_b')
     expect(bridge.getView().groupParticipants.map(p => p.userId)).toEqual(['user_b'])

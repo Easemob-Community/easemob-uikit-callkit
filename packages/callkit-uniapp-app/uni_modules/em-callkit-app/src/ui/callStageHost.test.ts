@@ -160,6 +160,26 @@ describe('attachCallStageHost', () => {
     expect(last.payload.remoteName).toBe('张三')
   })
 
+  it.each(['audio', 'video'] as const)('群 %s 退出后同一 callId 可再次接听和拒接，单次参与仍防重复挂断', async mediaType => {
+    const { callUi, core, push } = createHarness()
+    attachCallStageHost({ callUi, core })
+    const callId = 'call_1'
+    const act = (type: string) => bus.get(CALL_STAGE_ACTION)!.forEach(fn => fn({ type, callId }))
+    push({ visible: true, groupMode: true, mediaType, callId, shouldJoin: true })
+    act('hangup')
+    await Promise.resolve()
+    act('hangup')
+    expect(core.hangup).toHaveBeenCalledTimes(1)
+
+    for (const action of ['accept', 'refuse', 'accept']) {
+      push({ visible: false })
+      push({ visible: true, callDirection: 'incoming', ringing: true, shouldJoin: false, callId })
+      act(action)
+      await Promise.resolve()
+    }
+    expect(vi.mocked(core.answerCall).mock.calls.map(([params]) => params.result)).toEqual(['accept', 'refuse', 'accept'])
+  })
+
   it('accept → 转成 core.answerCall(accept)', async () => {
     const { callUi, core } = createHarness()
     attachCallStageHost({ callUi, core })

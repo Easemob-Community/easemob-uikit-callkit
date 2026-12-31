@@ -83,7 +83,14 @@ export function attachCallStageHost(options: CallStageHostOptions): () => void {
   type Attempt = { callId: string; action: Operation; failed: boolean }
   let accepting: Attempt | undefined
   let ending: Attempt | undefined
-  const offChange = callUi.onChange((view) => emitView(view))
+  const offChange = callUi.onChange((view) => {
+    // 群内重新邀请沿用原 callId，挂断防重只对本次参与有效。
+    if (!view.visible) {
+      ending = undefined
+      endingCallId = undefined
+    }
+    emitView(view)
+  })
 
   const fail = (attempt: Attempt, error: unknown) => {
     const { callId, action } = attempt

@@ -19,7 +19,7 @@
 
 ### 1. 导入 `uni_modules` 插件
 
-CallKit 1.1.0 需使用 `em-agora-rtc-uts` 1.1.3 或更高版本，升级后请重新制作自定义基座。
+CallKit 1.1.1 需使用 `em-agora-rtc-uts` 1.1.3 或更高版本，首次接入或从 1.0.x 升级时请重新制作自定义基座。从 1.1.0 升级无需重做基座。
 
 从 DCloud 插件市场打开 [em-callkit-app（id=31217）](https://ext.dcloud.net.cn/plugin?id=31217)，点击「下载插件并导入 HBuilderX」。HBuilderX 会自动关联下载原生声网插件 `em-agora-rtc-uts`：
 

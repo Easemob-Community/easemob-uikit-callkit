@@ -242,6 +242,7 @@ export function createCallUiBridge(options: CallUiBridgeOptions): CallUiBridge {
   const rtcReportQueues = new Map<string, Promise<void>>()
   const uidQueries = new Map<string, { promise: Promise<string | undefined>; cancel: () => void }>()
   const rtcUidToUserId = new Map<string, string>()
+  const departedUids = new Set<string>()
   const listeners = new Set<(view: CallViewProps) => void>()
   // resolveRtcAppId 的结果缓存：一次通话内可能被多次触发，成功一次后不再重复请求
   let resolvedRtcAppId = ''
@@ -451,6 +452,12 @@ export function createCallUiBridge(options: CallUiBridgeOptions): CallUiBridge {
     const previous = rtcReportQueues.get(key) || Promise.resolve()
     const task = previous.then(async () => {
       if (disposed || epoch !== generation) return
+      // iOS 可能在 userLeft 之后才上报音视频关闭，不能据此恢复已退房成员。
+      if (view.groupMode && hasUid) {
+        if (report.type === 'userLeft') departedUids.add(key)
+        else if (report.type === 'userJoined') departedUids.delete(key)
+        else if (departedUids.has(key)) return
+      }
       const userId = report.payload?.userId || rtcUidToUserId.get(key) || (lookup && await lookup)
       if (disposed || epoch !== generation) return
       if (hasUid && userId) {
@@ -610,6 +617,7 @@ export function createCallUiBridge(options: CallUiBridgeOptions): CallUiBridge {
     uidQueries.forEach(query => query.cancel())
     uidQueries.clear()
     rtcUidToUserId.clear()
+    departedUids.clear()
     view.audioCommandId = 0
     view.videoCommandId = 0
     ;(['audio', 'video'] as MediaKind[]).forEach((kind) => {
