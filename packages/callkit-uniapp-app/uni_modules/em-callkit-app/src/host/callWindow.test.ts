@@ -74,7 +74,8 @@ function setup(groupMode = false, mediaType = 'audio', enabled = true,
     setSpeakerphoneEnabled: vi.fn(), leave: vi.fn(), dispose: vi.fn()
   }
   const createSession = vi.fn(() => session)
-  const host = attachCallWindow({ callUi, core, incomingCallMode: enabled ? 'banner' : 'fullscreen',
+  const onAttempt = vi.fn()
+  const host = attachCallWindow({ callUi, core, onAttempt, incomingCallMode: enabled ? 'banner' : 'fullscreen',
     miniWindow: { enabled, mode, icons, createSession, subscribeActiveSpeaker } })
   const canvas = { bindVideo: vi.fn(() => 0), unbindVideo: vi.fn(() => 0) }
   const state = overlayState()
@@ -89,11 +90,32 @@ function setup(groupMode = false, mediaType = 'audio', enabled = true,
   function sendFailure() {
     error({ type: 'callError', payload: { type: 'answerSendFailed', context: { result: 'accept' }, callId: view.callId } })
   }
-  return { core, host, callUi, session, createSession, canvas, card, state, handlers, reportRtcEvent,
+  return { core, host, onAttempt, callUi, session, createSession, canvas, card, state, handlers, reportRtcEvent,
     push, incoming, close, sendFailure, snapshot: () => snapshot }
 }
 
 describe('App call windows', () => {
+  it.each(['accept', 'refuse', 'hangup'])('forwards %s once to the host before sending', async action => {
+    const h = setup()
+    h.incoming()
+    for (let i = 0; i < 2; i++) {
+      if (action === 'hangup') device.$emit(CALL_STAGE_ACTION, { type: action, callId: 'first' })
+      else h.card.click(action)
+    }
+    expect(h.onAttempt).toHaveBeenCalledExactlyOnceWith(action, 'first')
+    expect(h.onAttempt).toHaveBeenCalledBefore(action === 'hangup' ? h.core.hangup : h.core.answerCall)
+    await h.host.dispose()
+  })
+
+  it.each([0, 12, undefined])('removes only its own keyboard listener, registration result %s', id => {
+    const offKeyboardHeightChange = vi.fn()
+    const onKeyboardHeightChange = vi.fn((_listener: Function) => id)
+    vi.stubGlobal('uni', { ...device, onKeyboardHeightChange, offKeyboardHeightChange })
+    const overlay = overlayController(overlayState(), () => null, fn => fn())
+    overlay.dispose()
+    expect(offKeyboardHeightChange).toHaveBeenCalledExactlyOnceWith(id ?? onKeyboardHeightChange.mock.calls[0][0])
+  })
+
   it('updates the banner and fullscreen page without restarting the ringtone or opening another page', async () => {
     const h = setup()
     h.incoming()

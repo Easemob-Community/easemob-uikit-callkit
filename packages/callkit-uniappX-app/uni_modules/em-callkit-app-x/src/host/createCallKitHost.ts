@@ -20,7 +20,7 @@ export interface ImConnectionChangeEvent {
   reason?: string
 }
 
-export interface CreateCallKitHostOptions extends CallWindowOptions, Pick<CallStageHostOptions, 'onAcceptFailed' | 'onEndFailed'> {
+export interface CreateCallKitHostOptions extends CallWindowOptions, Pick<CallStageHostOptions, 'onAttempt' | 'onAcceptFailed' | 'onEndFailed'> {
   appKey: string
   userId: string
   /** SDK 5.x 只支持 token 登录；密码登录需要服务端先换 token */

@@ -28,6 +28,7 @@ import { createCallKitHost } from '@/uni_modules/em-callkit-app/index'
 | `callPageUrl` | `string` | 否 | 通话页路径，默认 `'/pages/call/call'` |
 | `onNavigate` | `(url: string) => void \| Promise<void>` | 否 | 默认使用 `uni.navigateTo`。自定义跳转保留完整 URL，失败时抛错或返回拒绝的 Promise |
 | `onNavigationFailed` | `(error, callId) => void` | 否 | 跳转失败回调 |
+| `onAttempt` | `(action, callId) => void` | 否 | 在接听、拒接或挂断请求发出前调用，action 为 `accept`、`refuse` 或 `hangup` |
 | `onAcceptFailed` / `onEndFailed` | `(callId, error) => void` | 否 | 接听失败或拒接、挂断失败回调 |
 | `incomingCallMode` | `'fullscreen' \| 'banner'` | 否 | 默认全屏，`banner` 使用前台来电栏 |
 | `incomingRingtone` | `string` | 否 | 来电栏铃音路径，uni-app x 请显式传入本端的 `incoming.mp3` |

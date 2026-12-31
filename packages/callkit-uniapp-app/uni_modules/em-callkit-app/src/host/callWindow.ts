@@ -415,6 +415,7 @@ export function attachCallWindow(options: CallStageHostOptions & CallWindowOptio
         }
         render()
       }
+      options.onAttempt?.(action, id)
     },
     onAcceptFailed(id, error) {
       if (id === callId && incoming()) { busy = ''; render() }

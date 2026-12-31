@@ -231,7 +231,7 @@ onHide(surface.hide)
 onUnload(surface.dispose)
 ```
 
-**CallKit 1.1.1 需使用 `em-agora-rtc-uts` 1.1.3 或更高版本。** Agora iOS SDK 由 RTC 插件内部引用，CallKit 无需重复声明 Pod。
+**CallKit 1.1.2 需使用 `em-agora-rtc-uts` 1.1.3 或更高版本。** Agora iOS SDK 由 RTC 插件内部引用，CallKit 无需重复声明 Pod。
 
 ## Step 5：接入拨号业务入口与用户资料预热
 

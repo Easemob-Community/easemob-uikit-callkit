@@ -1,6 +1,6 @@
 # em-callkit-app
 
-> **1.1.1 升级提示**　修复群通话重复邀请问题。从 1.1.0 升级无需更新 Core、RTC 插件或重新制作自定义基座。
+> **1.1.2 升级提示**　修复 `onAttempt` 回调未转发和浮层键盘监听解绑问题。从 1.1.0 或 1.1.1 升级无需更新 Core、RTC 插件或重新制作自定义基座。
 >
 > **从 1.0.x 升级**　传统 uni-app 请使用 HBuilderX 5.34 或更高版本。业务 API 请从 `@/uni_modules/em-callkit-app/index` 导入。插件根路径供 UTS 使用。请同步更新通话页模板并重做自定义基座。
 
@@ -90,7 +90,7 @@ uni_modules/
 4. 在 `pages.json` 注册 `/pages/call/call`，可复制验证工程的 `pages/call/call.nvue`。
 5. 制作包含 Agora RTC 的自定义基座或正式安装包。RTC 插件升级后必须重新制作基座。
 
-当前发布清单版本为 1.1.1，使用 RTC 插件 1.1.3 或更高版本，原生小窗由 CallKit 提供，首次接入或从 1.0.x 升级需重新制作自定义基座。后续升级以插件市场和 GitHub Release 的实际版本为准。
+当前发布清单版本为 1.1.2，使用 RTC 插件 1.1.3 或更高版本，原生小窗由 CallKit 提供，首次接入或从 1.0.x 升级需重新制作自定义基座。后续升级以插件市场和 GitHub Release 的实际版本为准。
 
 ## 快速接入（推荐）
 
@@ -452,7 +452,7 @@ onHide(surface.hide)
 onUnload(surface.dispose)
 ```
 
-**CallKit 1.1.1 需使用 `em-agora-rtc-uts` 1.1.3 或更高版本。** Agora iOS SDK 由 RTC 插件内部引用，CallKit 无需重复声明 Pod。
+**CallKit 1.1.2 需使用 `em-agora-rtc-uts` 1.1.3 或更高版本。** Agora iOS SDK 由 RTC 插件内部引用，CallKit 无需重复声明 Pod。
 
 点来电栏主体展开全屏，点红绿按钮拒接或接听。接通后点左上角缩小，拖动小窗松手吸边，点按恢复。宿主可调用 `minimize()`、`restore()`、`getWindowMode()`。当前页没有可用浮层时回退到全屏。小窗需要 `createSession`，会话在首次入房时创建，收起时仅解绑画布。群视频优先显示选中且有画面的远端成员，Core 提供发言状态时优先发言者，否则保持现有可用画面。绑定失败可点头像恢复全屏。仅支持应用内前台，未接入锁屏通知或系统画中画。
 

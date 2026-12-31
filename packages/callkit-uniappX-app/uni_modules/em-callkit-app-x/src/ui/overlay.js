@@ -191,12 +191,16 @@ export function overlayController(state, canvas, tick, nativeWindow) {
   }
   uni.$on('em-callkit:overlay', receive)
   uni.onWindowResize?.(resize)
-  uni.onKeyboardHeightChange?.(keyboardChanged)
+  const keyboardId = uni.onKeyboardHeightChange?.(keyboardChanged)
   function dispose() {
     activate(false)
     uni.$off('em-callkit:overlay', receive)
     uni.offWindowResize?.(resize)
-    uni.offKeyboardHeightChange?.(keyboardChanged)
+    if (typeof keyboardId === 'number') uni.offKeyboardHeightChange?.(keyboardId)
+    // #ifndef UNI-APP-X
+    // 传统 App 注册时不返回 ID，解绑必须使用同一回调。
+    else if (uni.onKeyboardHeightChange) uni.offKeyboardHeightChange?.(keyboardChanged)
+    // #endif
   }
   return { activate, dispose, bindError, start, move, end, click }
 }

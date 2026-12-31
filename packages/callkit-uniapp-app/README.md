@@ -55,7 +55,7 @@
 
 传统验证工程当前使用：
 
-- `em-callkit-app` 1.1.1。
+- `em-callkit-app` 1.1.2。
 - `em-agora-rtc-uts` 1.1.3。
 - `easemob-websdk` 5.x。
 - `@easemob-community/callkit-core-v5` 0.2.1。
@@ -220,7 +220,7 @@ cd ../callkit-uniappX-app
 pnpm typecheck
 ```
 
-1.1.1 组包前，App 插件的 352 项自动化测试全部通过。原生音视频、悬浮栏和小窗仍需在真机上验证。
+1.1.2 组包前，App 插件的 358 项自动化测试全部通过。原生音视频、悬浮栏和小窗仍需在真机上验证。
 
 ## 9. 发布前验收矩阵
 
