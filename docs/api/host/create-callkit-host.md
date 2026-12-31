@@ -7,11 +7,11 @@ App 端一站式托管入口，一次调用完成 `ChatClient` 初始化、Token
 ::: code-group
 
 ```ts [uni-app x]
-import { createCallKitHost } from '@/uni_modules/em-callkit-app-x'
+import { createCallKitHost } from '@/uni_modules/em-callkit-app-x/index'
 ```
 
 ```ts [传统 uni-app]
-import { createCallKitHost } from '@/uni_modules/em-callkit-app'
+import { createCallKitHost } from '@/uni_modules/em-callkit-app/index'
 ```
 
 :::

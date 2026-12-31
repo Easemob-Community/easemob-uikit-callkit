@@ -1,6 +1,6 @@
 import { zhCN, formatMessage, rtcErrorKey, type CallMessages } from '../src/ui/messages'
 import { pageSession } from '../src/rtc/pageSession.js'
-import { inject, ref, computed, watch, onMounted, onUnmounted } from 'vue'
+import { inject, ref, computed, watch, onMounted, onBeforeUnmount } from 'vue'
 import { RtcCallSession } from '@/uni_modules/em-agora-rtc-uts-x/rtc-call-session'
 import {
   CALL_STATE,
@@ -641,7 +641,7 @@ export function useCallUi(props: CallUiProps, emit: CallUiEmit, hooks: CallUiHoo
     // 错误已通过 error 事件上报，这里避免自动入房产生未处理的 Promise reject。
     if (props.autoJoin !== false) join().catch(() => {})
   })
-  onUnmounted(() => {
+  onBeforeUnmount(() => {
     teardown()
   })
 

@@ -4,7 +4,7 @@
 		<view v-if="showHeader" class="top-bar" :style="headerContainerStyle">
 			<slot name="header" :title="title || defaultTitle" :state="callState">
 				<text v-if="title" class="top-title" :class="{ 'top-title-joined': joined }" :style="mutedTextStyle">{{ title }}</text>
-				<slot v-if="joined" name="member-count" :count="memberCount">
+				<slot v-if="joined && memberCount > 0" name="member-count" :key="'members-' + memberCount" :count="memberCount">
 					<view class="member-badge">
 						<text class="member-badge-text">{{ formatMessage(m.count, memberCount) }}</text>
 					</view>
@@ -188,7 +188,7 @@
 
 <script setup lang="ts">
 	import { groupGridLayout, createGroupMeasurements, stageStyle, STAGE_PADDING, CARD_GAP } from '../../src/ui/groupGridLayout'
-	import { ref, computed, watch, nextTick, onMounted, getCurrentInstance } from 'vue'
+	import { ref, computed, inject, watch, nextTick, onMounted, getCurrentInstance } from 'vue'
 	import { useCallUi } from '../../composables/useCallUi'
 	import AgoraCallIcon from '../agora-call-icon/agora-call-icon.uvue'
 	import AgoraVideoView from '@/uni_modules/em-agora-rtc-uts-x/components/agora-video-view/agora-video-view.uvue'
@@ -317,7 +317,9 @@
 		paddingTop: safeAreaTop.value + 'px',
 		height: headerHeight.value + 'px'
 	}))
-	const memberCount = computed(() => remoteUids.value.length + 1)
+	// 恢复全屏时远端事件逐个回放，人数与小窗共用宿主的完整入房快照。
+	const windowInfo = inject<() => { count?: number } | undefined>('windowInfo', () => undefined)
+	const memberCount = computed(() => windowInfo()?.count ?? (localUid.value > 0 ? remoteUids.value.length + 1 : 0))
 	const showStatus = computed(() => {
 		if (isPermissionError.value || lastError.value) return true
 		if (joining.value || reconnecting.value) return true
@@ -861,6 +863,7 @@
 	}
 	function onRemoteUserJoined(data: any) {
 		const uid = Number(data.uid)
+		if (!Number.isInteger(uid) || uid <= 0 || uid === localUid.value) return
 		if (!remoteUids.value.includes(uid)) remoteUids.value.push(uid)
 		if (session.selected === uid) expandedUid.value = uid
 		remoteVideoOffUids.value = remoteVideoOffUids.value.filter((item) => item !== uid)

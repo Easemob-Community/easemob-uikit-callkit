@@ -99,12 +99,12 @@ function handleView(next: any) {
 	if (closing.value || !next || typeof next !== 'object') return
 	if (pageId && next.pageId !== pageId) return
 	if (next.expired) { finish(); return }
-	if (shrinking.value) return
+	if (shrinking.value && next.collapse) return
+	shrinking.value = false
 	if (next.collapse && pageId && next.callId === pageCallId.value) {
 		shrinking.value = true
 		nextTick(() => uni.navigateBack({ fail: () => {
-			shrinking.value = false
-			uni.$emit('em-callkit:window', { type: 'cancel-collapse', pageId, callId: pageCallId.value })
+			uni.$emit('em-callkit:window', { type: 'cancel-collapse', collapseId: next.collapseId, pageId, callId: pageCallId.value })
 		} }))
 		return
 	}

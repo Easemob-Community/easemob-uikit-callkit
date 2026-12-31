@@ -1,5 +1,7 @@
 # em-callkit-app-x
 
+> **1.1.0 升级提示**　业务 API 请从 `@/uni_modules/em-callkit-app-x/index` 导入。插件根路径供 UTS 使用。请同步更新通话页模板并重做自定义基座。
+
 环信 CallKit SDK 5 的 UniApp X App 适配插件，提供一对一/群语音视频通话 UI、IM 与 Core 桥接、通话页状态中继和 Agora RTC 会话能力。插件使用 `.uvue`、composable 与 `em-agora-rtc-uts-x`，**仅适用于开启蒸汽模式（Vapor）的 UniApp X App 工程**。
 
 > **重要兼容性提示**：本插件依赖 `easemob-websdk` 5.x 与 `@easemob-community/callkit-core-v5`（JS 运行时），宿主 `manifest.json` 必须开启 `"uni-app-x": { "vapor": true }`；未开启 Vapor 的 `uni-app x` 标准模式（全量 UTS 原生编译）工程不支持直接导入本插件。
@@ -53,8 +55,8 @@ const host = await createCallKitHost({
 | iOS | iOS 16 及以上 |
 | 页面类型 | `.uvue` |
 | 运行方式 | 自定义基座或正式 App 安装包 |
-| CallKit 插件版本 | 1.0.8 |
-| RTC 依赖版本 | 1.1.1 或兼容的更新版本 |
+| CallKit 插件版本 | 1.1.0 |
+| RTC 依赖版本 | 1.1.3 或兼容的更新版本。原生小窗由 CallKit 提供，需重新制作自定义基座 |
 
 不支持 H5、小程序、鸿蒙 NEXT、传统 nvue 页面和 Vue 2。插件不包含后台保活、系统来电、PushKit/CallKit、应用被杀后的唤醒或 RTC Token 自动续期。
 
@@ -114,7 +116,9 @@ import EmCallStage from '@/uni_modules/em-callkit-app-x/components/em-call-stage
 
 从路由参数 `ckPage` 取得 `pageId`，先订阅 `em-callkit:view`，再通过 `em-callkit:action` 发送 `{ type: 'ready', pageId }`。只处理匹配的页面快照。绑定当前 `callId` 后，接听、挂断、媒体操作和 `closed` 都携带 `callId` 与 `pageId`。卸载时移除监听并只上报一次 `closed`。
 
-保留 `@invite-action="sendAction('group-invite', $event)"`。系统返回时优先关闭选人面板，接听处理中拦截返回。允许收起且已配置 `backToMinimize` 时进入小窗，其余场景交给宿主处理 `back`。保留模板中的 `collapse` 和 `cancel-collapse` 处理，避免把收起误判成挂断。
+保留 `@invite-action="sendAction('group-invite', $event)"`。系统返回时优先关闭选人面板，接听处理中拦截返回。允许收起且已配置 `backToMinimize` 时进入小窗，其余场景交给宿主处理 `back`。升级时同步替换通话页模板。自定义页面在导航失败时通过 `cancel-collapse` 原样回传 `pageId`、`callId` 和本次 `collapseId`，收到宿主的 `collapse: false` 后清除 `shrinking`。这样迟到的失败回调不会打断下一次收起。
+
+收起后 3.5 秒未收到 `closed` 时，宿主检查页面栈。确认通话页已退出就完成收起，否则恢复全屏。原生小窗恢复全屏后 5 秒未收到页面 `ready` 时回到小窗。进入后台暂停这两项检查，回到前台重新计时。
 
 不要把 Host、Core、RtcCallSession 等类实例通过页面参数或事件总线传递。
 
@@ -122,7 +126,7 @@ import EmCallStage from '@/uni_modules/em-callkit-app-x/components/em-call-stage
 
 ```ts
 import { CALL_TYPE } from '@easemob-community/callkit-core-v5'
-import { createCallKitHost } from '@/uni_modules/em-callkit-app-x'
+import { createCallKitHost } from '@/uni_modules/em-callkit-app-x/index'
 
 const host = await createCallKitHost({
   appKey: 'org#app',
@@ -389,6 +393,7 @@ const windowOptions = {
   incomingRingtone,
   miniWindow: {
     enabled: true,
+    mode: 'auto' as const,
     createSession: () => new RtcCallSession(),
     draggable: true,
     snapToEdge: true,
@@ -397,6 +402,29 @@ const windowOptions = {
   }
 }
 ```
+
+### 原生通话小窗
+
+`miniWindow.mode` 只影响接通后收起的通话。省略或设为 `page` 沿用原有页面实现，`auto` 优先使用可用的原生能力且不跳转设置，`native` 在 Android 用户主动收起时提供悬浮窗授权入口，每通电话最多提示一次。程序调用 `minimize()` 不触发授权。拒绝、无权限声明、基座未包含 CallKit 原生模块或原生窗口不可用时回退页面，再无页面宿主时尝试恢复全屏。请保留原页面配置用于降级和来电横幅。
+
+原生小窗可通过 `miniWindow.icons` 分别设置单聊语音 `voice`、群聊语音 `groupVoice` 和视频无画面时的占位图 `video`。每项独立可选，支持项目静态路径（如 `/static/call/voice.png`）、纯 Base64 或带 `data:image/png;base64,` 前缀的图片。建议使用方形 PNG。不请求网络图片。未配置、文件读取超时或图片解码失败时，该项使用插件默认图标。页面小窗及来电横幅保持原样。
+
+```ts
+// 放在 miniWindow 内，与 mode 和 createSession 同级
+icons: {
+  voice: '/static/call/voice.png',
+  groupVoice: '/static/call/group.png',
+  video: videoIconBase64  // 业务提供的 Base64 字符串
+}
+```
+
+请使用配套的 RTC 1.1.3 或更高版本。原生小窗由 CallKit 的 `utssdk` 实现，直接复用 RTC 的视频渲染接口。升级后将业务导入路径改为 `@/uni_modules/em-callkit-app-x/index`，插件根路径留给 UTS 原生接口。请重新制作包含 CallKit 和 Agora 的自定义基座并重新打包发行，仅更新 JS 无法添加原生模块。
+
+- Android 8+ 使用 TYPE_APPLICATION_OVERLAY，具备跨应用显示能力。只在需要该功能的宿主 AndroidManifest.xml 声明 `<uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />`。插件自身不合入该权限。系统设置返回后重新检查授权。需要严格限制在应用内时请在 Android 选择 `page`。
+- iOS 小窗挂载于通话所在 UIWindow，复用当前引擎渲染远端 UIView。仅用于前台，不启用系统 PiP 或后台摄像头。
+- 宿主监听应用前后台。如运行环境缺少 uni.onAppShow / uni.onAppHide，在 App.uvue 的应用显示和隐藏回调中分别执行 `uni.$emit('em-callkit:app-show')` 和 `uni.$emit('em-callkit:app-hide')`。不要在页面生命周期中发送。应用退后台移除原生窗，回到前台根据当前通话重建。
+- 原生小窗支持拖动、吸边、计时、主题、静音与摄像头状态、群人数和远端选流。视频不可用时使用图标。恢复全屏等待小窗解绑确认，导航失败允许再次点击。切页无需重新入房。
+
 
 使用 `rtcOwnership: 'component'`。已有 IM 模板通过 `attachCallWindow` 统一导航和中继，不要再挂一份 `attachCallStageHost` 或 RTC Adapter。自定义 `onNavigate(url)` 必须保留 `ckPage` 查询参数，导航失败时抛错或返回拒绝的 Promise。退出账号前先销毁窗口宿主。
 

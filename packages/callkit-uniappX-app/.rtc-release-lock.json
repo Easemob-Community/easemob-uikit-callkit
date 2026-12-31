@@ -1,8 +1,8 @@
 {
   "id": "em-agora-rtc-uts-x",
-  "tag": "em-agora-rtc-uts-x@1.1.1",
-  "version": "1.1.1",
-  "url": "https://github.com/Easemob-Community/easemob-agora-UniApp-demo/releases/download/em-agora-rtc-uts-x%401.1.1/em-agora-rtc-uts-x.zip",
-  "zipSha256": "d965977e22612949ed44b25cc262aa7ffd4419f68a8f7b4c15fae21118f705ee",
-  "treeSha256": "d18da0b51132e74162319fccef523dad15178ff35a15cfc19076845e3847c409"
+  "tag": "em-agora-rtc-uts-x@1.1.3",
+  "version": "1.1.3",
+  "url": "https://github.com/Easemob-Community/easemob-agora-UniApp-demo/releases/download/em-agora-rtc-uts-x%401.1.3/em-agora-rtc-uts-x.zip",
+  "zipSha256": "0775117383cb85dd6ed609b8777d00adc5236bb46be97048669948567df05499",
+  "treeSha256": "6be2674e2178603801e3ae58ea50aca23d2e124f12491a349481e7e34329288f"
 }

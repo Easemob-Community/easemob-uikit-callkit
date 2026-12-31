@@ -17,6 +17,22 @@
       }
     },
     {
+      "path": "pages/window-test/index",
+      "style": {
+        "navigationBarTitleText": "小窗跳转测试",
+        "navigationStyle": "custom",
+        "app-plus": {
+          "bounce": "none",
+          "subNVues": [{
+            "id": "call-overlay-window-test",
+            "path": "pages/window-test/overlay",
+            "style": { "position": "absolute", "width": "1px", "height": "1px", "background": "transparent" }
+          }],
+          "titleNView": false
+        }
+      }
+    },
+    {
       "path": "pages/call/call",
       "style": {
         "navigationBarTitleText": "通话中",

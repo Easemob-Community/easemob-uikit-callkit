@@ -24,11 +24,11 @@ await callkit.dispose()
 ::: code-group
 
 ```ts [uni-app x]
-import { attachCallStageHost } from '@/uni_modules/em-callkit-app-x'
+import { attachCallStageHost } from '@/uni_modules/em-callkit-app-x/index'
 ```
 
 ```ts [传统 uni-app]
-import { attachCallStageHost } from '@/uni_modules/em-callkit-app'
+import { attachCallStageHost } from '@/uni_modules/em-callkit-app/index'
 ```
 
 :::

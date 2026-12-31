@@ -8,6 +8,13 @@
 			}
 		},
 		{
+			"path": "pages/window-test/index",
+			"style": {
+				"navigationBarTitleText": "小窗跳转测试",
+				"navigationStyle": "custom"
+			}
+		},
+		{
 			"path": "pages/call/call",
 			"style": {
 				"navigationBarTitleText": "通话中",

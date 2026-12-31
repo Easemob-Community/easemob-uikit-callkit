@@ -4,7 +4,7 @@
 
 ## 环境要求
 
-- 传统示例工程建议使用 HBuilderX `4.31` 及以上
+- 传统 uni-app 要求使用 HBuilderX `5.34` 及以上
 - Vue 版本：Vue 3（`manifest.json` 中 `"vueVersion": "3"`）
 - Android `API 21`（Android 5.0）及以上 / iOS `16` 及以上
 - 通话页形态：`.nvue` 原生渲染页（纯 JavaScript Options API）
@@ -19,7 +19,7 @@
 
 ### 1. 导入 `uni_modules` 插件
 
-使用通话小窗时请确认 `em-agora-rtc-uts` 已升级至 1.1.2 或更高版本，避免恢复全屏时丢失宿主的 RTC 事件。
+CallKit 1.1.0 需使用 `em-agora-rtc-uts` 1.1.3 或更高版本，升级后请重新制作自定义基座。
 
 从 DCloud 插件市场打开 [em-callkit-app（id=31217）](https://ext.dcloud.net.cn/plugin?id=31217)，点击「下载插件并导入 HBuilderX」。HBuilderX 会自动关联下载原生声网插件 `em-agora-rtc-uts`：
 
@@ -73,7 +73,7 @@ pnpm add "easemob-websdk@^5" "@easemob-community/callkit-core-v5@^0.2.1"
 
 ```ts
 import { CALL_TYPE } from '@easemob-community/callkit-core-v5'
-import { createCallKitHost } from '@/uni_modules/em-callkit-app'
+import { createCallKitHost } from '@/uni_modules/em-callkit-app/index'
 
 // common/callkit.ts
 let host: Awaited<ReturnType<typeof createCallKitHost>> | undefined

@@ -8,10 +8,12 @@
 	})
 
 	onAppShow(() => {
+		uni.$emit('em-callkit:app-show')
 		console.log('App Show')
 	})
 
 	onAppHide(() => {
+		uni.$emit('em-callkit:app-hide')
 		console.log('App Hide')
 	})
 

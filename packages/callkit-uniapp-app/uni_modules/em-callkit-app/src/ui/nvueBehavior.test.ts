@@ -363,6 +363,47 @@ const previewComponents = [
   '../../../../uni_modules/em-callkit-app/components/agora-call-group/agora-call-group.nvue'
 ]
 
+it.each(['audio', 'video'])('群通话 %s 全屏人数随宿主进退房更新，恢复时不随成员逐个回放跳变', async mediaType => {
+  const { computed, ref } = await import('vue')
+  const { vm } = previewHarness(previewComponents[1], {})
+  vm.mediaType = mediaType
+  vm.localUid = 7
+  const snapshot = ref<{ count: number } | undefined>({ count: 1 })
+  vm.windowInfo = () => snapshot.value
+  const path = new URL('../../components/agora-call-group/agora-call-group.uvue', import.meta.url)
+  const source = readFileSync(path, 'utf8')
+  const script = source.slice(source.indexOf('const windowInfo ='), source.indexOf('const showStatus ='))
+  const ts = await import('typescript')
+  const js = ts.transpileModule(script, { compilerOptions: { target: ts.ScriptTarget.ES2020 } }).outputText
+  const remoteUids = ref<number[]>([])
+  const count = runInNewContext(js + '\nmemberCount', {
+    computed, inject: () => vm.windowInfo, remoteUids, localUid: ref(vm.localUid)
+  }, { filename: path.pathname })
+  const check = (expected: number) => {
+    expect(vm.memberCount).toBe(expected)
+    expect(count.value).toBe(expected)
+  }
+  // 首次全屏期间只更新宿主快照，模拟页面 RTC 事件滞后。
+  check(1)
+  snapshot.value = { count: 2 }
+  check(2)
+  snapshot.value = { count: 1 }
+  check(1)
+  snapshot.value = { count: 3 }
+  check(3)
+  for (const uid of [8, 9]) {
+    vm.remoteUids.push(uid)
+    remoteUids.value.push(uid)
+    check(3)
+  }
+  snapshot.value = { count: 2 }
+  check(2)
+  snapshot.value = { count: 0 }
+  check(0)
+  snapshot.value = undefined
+  check(3)
+})
+
 describe('shared component App preview lifecycle', () => {
   it.each(previewComponents)('pairs hide/show once through the shared mixin in %s', async (path) => {
     const uni = { onAppHide: vi.fn(), onAppShow: vi.fn(), offAppHide: vi.fn(), offAppShow: vi.fn() }

@@ -173,12 +173,12 @@ export default {
 			if (this.closing || !next || typeof next !== 'object') return
 			if (this.pageId && next.pageId !== this.pageId) return
 			if (next.expired) { this.finish(); return }
-			if (this.shrinking) return
+			if (this.shrinking && next.collapse) return
+			this.shrinking = false
 			if (next.collapse && this.pageId && next.callId === this.pageCallId) {
 				this.shrinking = true
 				this.$nextTick(() => uni.navigateBack({ fail: () => {
-					this.shrinking = false
-					uni.$emit('em-callkit:window', { type: 'cancel-collapse', pageId: this.pageId, callId: this.pageCallId })
+					uni.$emit('em-callkit:window', { type: 'cancel-collapse', collapseId: next.collapseId, pageId: this.pageId, callId: this.pageCallId })
 				} }))
 				return
 			}

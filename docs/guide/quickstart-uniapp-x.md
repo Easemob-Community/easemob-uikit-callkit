@@ -16,6 +16,8 @@
 
 ## 安装插件与依赖
 
+CallKit 1.1.0 需使用 `em-agora-rtc-uts-x` 1.1.3 或更高版本，升级后请重新制作自定义基座。
+
 ### 1. 导入 `uni_modules` 插件
 
 从 DCloud 插件市场打开 [em-callkit-app-x（id=31215）](https://ext.dcloud.net.cn/plugin?id=31215)，点击「下载插件并导入 HBuilderX」。HBuilderX 会按 `uni_modules.dependencies` 自动拉取匹配的原生声网插件 `em-agora-rtc-uts-x`：
@@ -82,7 +84,7 @@ pnpm add "easemob-websdk@^5" "@easemob-community/callkit-core-v5@^0.2.1"
 
 ```ts
 import { CALL_TYPE } from '@easemob-community/callkit-core-v5'
-import { createCallKitHost } from '@/uni_modules/em-callkit-app-x'
+import { createCallKitHost } from '@/uni_modules/em-callkit-app-x/index'
 
 // common/callkit.ts
 let host: Awaited<ReturnType<typeof createCallKitHost>> | undefined

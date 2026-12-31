@@ -46,7 +46,7 @@
 ### 开发环境
 
 - Node.js 与 pnpm。
-- HBuilderX 4.31 或更新版本用于传统 UniApp；UniApp X 验证要求 HBuilderX / uni-app x 5.34 或兼容的更新版本（需开启 Vapor 蒸汽模式）。
+- 传统 uni-app 和 uni-app x 均要求 HBuilderX 5.34 或兼容的更新版本。uni-app x 需开启 Vapor 蒸汽模式。
 - Android 5.0（API 21）及以上。
 - iOS 16 及以上。
 - 两台真实设备或可互通的两个账号，用于完整主被叫回归。
@@ -55,8 +55,8 @@
 
 传统验证工程当前使用：
 
-- `em-callkit-app` 1.0.8。
-- `em-agora-rtc-uts` 1.1.2。
+- `em-callkit-app` 1.1.0。
+- `em-agora-rtc-uts` 1.1.3。
 - `easemob-websdk` 5.x。
 - `@easemob-community/callkit-core-v5` 0.2.1。
 
@@ -112,7 +112,7 @@ pnpm install
 
 ```ts
 import { CALL_TYPE } from '@easemob-community/callkit-core-v5'
-import { createCallKitHost } from '@/uni_modules/em-callkit-app'
+import { createCallKitHost } from '@/uni_modules/em-callkit-app/index'
 
 const host = await createCallKitHost({
   appKey: 'org#app',
@@ -163,7 +163,7 @@ await host.inviteGroupCall({
 
 ## 6. RTC Release 同步
 
-传统示例使用 DCloud 插件市场的 `em-agora-rtc-uts` 1.1.2。GitHub Release 锁定文件仍记录 1.1.1，因此检查可能报告本地差异。在 GitHub 发布对应版本前，请勿强制覆盖，否则小窗恢复全屏时可能丢失通话事件。
+两个示例均使用 RTC 1.1.3。iOS 的 Agora Pod 仅由 RTC 插件声明，升级后需重新制作自定义基座。
 
 RTC 远端包来自 `Easemob-Community/easemob-agora-UniApp-demo` 的 GitHub Releases。脚本按完整插件 ID 匹配标签，不会把传统插件误匹配成 X 插件。
 
@@ -220,7 +220,7 @@ cd ../callkit-uniappX-app
 pnpm typecheck
 ```
 
-1.0.8 发布时，App 插件的 305 项自动化测试全部通过。原生音视频、悬浮栏和小窗仍需在真机上验证。
+1.1.0 组包前，App 插件的 349 项自动化测试全部通过。原生音视频、悬浮栏和小窗仍需在真机上验证。
 
 ## 9. 发布前验收矩阵
 

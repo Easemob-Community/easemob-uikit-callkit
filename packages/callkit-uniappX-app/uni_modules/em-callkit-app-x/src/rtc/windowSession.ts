@@ -16,6 +16,7 @@ export function createWindowSession(callId: string, factory: AgoraSessionFactory
   const members = new Map<number, Member>()
   let session: any
   let joined: Data | undefined
+  let leftChannel = false
   let joining: Promise<any> | undefined
   let disposed = false
   let closing: Promise<void> | undefined
@@ -71,12 +72,20 @@ export function createWindowSession(callId: string, factory: AgoraSessionFactory
     const uid = Number(data.uid)
     let type: RtcReport['type'] | undefined
     if (event === 'joinChannelSuccess') {
+      if (leftChannel) return
       joined = data
       type = 'rtcJoined'
     } else if (event === 'leaveChannel') {
       type = 'rtcLeft'
       joined = undefined
+      leftChannel = true
+      members.clear()
+      startedAt = activeSpeaker = featured = switchedAt = 0
+      selected = -1
+      reconnecting = false
+      clearTimeout(speakerTimer)
     } else if (event === 'userJoined') {
+      if (leftChannel || !Number.isInteger(uid) || uid <= 0 || uid === Number(joined?.uid || ui.getView().uid)) return
       members.set(uid, { ...members.get(uid), joined: data })
       if (!startedAt) startedAt = Date.now()
       type = 'userJoined'
@@ -216,6 +225,7 @@ export function createWindowSession(callId: string, factory: AgoraSessionFactory
     speaker = video
     joining = Promise.resolve().then(async () => {
       if (disposed || failed) return
+      leftChannel = false
       connect()
       logger?.('[RTC] join', { video, group: view.groupMode })
       const result = await session.join({
@@ -226,6 +236,7 @@ export function createWindowSession(callId: string, factory: AgoraSessionFactory
         initialAudioMuted: actual.audio, initialVideoMuted: actual.video
       })
       if (disposed || failed) return
+      if (leftChannel) return
       if (!joined) receive('joinChannelSuccess', result)
       // 权限请求、初始化或入房期间可能已切到后台。
       if (video && !foreground) setForeground(false)
@@ -291,7 +302,9 @@ export function createWindowSession(callId: string, factory: AgoraSessionFactory
     else if (active && Date.now() - switchedAt >= 3000) featured = active
     if (previous !== featured) switchedAt = Date.now()
     return {
-      startedAt, speaker, selected, featured, reconnecting, count: members.size + 1,
+      startedAt, speaker, selected, featured, reconnecting,
+      // Invitations and acceptance alone do not establish RTC presence.
+      count: joined ? members.size + 1 : 0,
       connected: !!joined && !!startedAt,
       ...(joined ? { audioMuted: actual.audio, videoMuted: actual.video } : {})
     }

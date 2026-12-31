@@ -16,8 +16,8 @@
 
 | 项目 | 当前配置 |
 |---|---|
-| CallKit 插件 | `em-callkit-app-x` 1.0.8 |
-| RTC 插件 | `em-agora-rtc-uts-x` 1.1.1 |
+| CallKit 插件 | `em-callkit-app-x` 1.1.0 |
+| RTC 插件 | `em-agora-rtc-uts-x` 1.1.3 |
 | IM SDK | `easemob-websdk` 5.x |
 | Core | `@easemob-community/callkit-core-v5` 0.2.1 |
 | HBuilderX / uni-app x | 5.34 或兼容的更新版本 |
@@ -112,7 +112,7 @@ callkit-uniappX-app/
 
 ```ts
 import { CALL_TYPE } from '@easemob-community/callkit-core-v5'
-import { createCallKitHost } from '@/uni_modules/em-callkit-app-x'
+import { createCallKitHost } from '@/uni_modules/em-callkit-app-x/index'
 
 const host = await createCallKitHost({
   appKey: 'org#app',
@@ -279,7 +279,7 @@ pnpm test
 pnpm build:plugins
 ```
 
-1.0.8 发布时，App 插件的 305 项自动化测试全部通过。原生音视频、悬浮栏和小窗仍需在真机上验证。
+1.1.0 组包前，App 插件的 349 项自动化测试全部通过。原生音视频、悬浮栏和小窗仍需在真机上验证。
 
 ## 12. 真机验收矩阵
 

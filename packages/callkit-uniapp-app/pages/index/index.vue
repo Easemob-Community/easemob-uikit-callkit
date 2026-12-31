@@ -10,6 +10,11 @@
 			</view>
 		</view>
 
+		<view class="window-test-link" @click="openWindowTest">
+			<text class="window-test-title">小窗跳转测试</text>
+			<text class="window-test-arrow">进入测试页 ›</text>
+		</view>
+
 		<!-- 登录 -->
 		<view v-if="!loggedIn" class="card">
 			<view class="mode-switch">
@@ -168,7 +173,7 @@
 
 <script setup>
 import { onShow, onHide, onUnload } from '@dcloudio/uni-app'
-import { registerCallSurface } from '@/uni_modules/em-callkit-app'
+import { registerCallSurface } from '@/uni_modules/em-callkit-app/index'
 const surface = registerCallSurface('call-overlay-index')
 onShow(surface.show)
 onHide(surface.hide)
@@ -420,6 +425,20 @@ async function confirmGroupCall() {
 	} finally {
 		submitting.value = false
 	}
+}
+
+let openingTest = false
+onShow(() => { openingTest = false })
+function openWindowTest() {
+	if (openingTest) return
+	openingTest = true
+	uni.navigateTo({
+		url: '/pages/window-test/index',
+		fail: () => {
+			openingTest = false
+			uni.showToast({ title: '测试页打开失败，请重试', icon: 'none' })
+		}
+	})
 }
 </script>
 
@@ -964,4 +983,18 @@ async function confirmGroupCall() {
 .member-btn-text-cancel {
 	color: #6b7285;
 }
+
+.window-test-link {
+	display: flex;
+	flex-direction: row;
+	align-items: center;
+	justify-content: space-between;
+	padding: 0 16px;
+	height: 44px;
+	margin-bottom: 12px;
+	border-radius: 12px;
+	background-color: #e4ecff;
+}
+.window-test-title { color: #244991; font-size: 15px; font-weight: 600; }
+.window-test-arrow { color: #305cc6; font-size: 13px; }
 </style>

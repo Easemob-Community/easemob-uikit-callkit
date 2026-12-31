@@ -7,11 +7,11 @@
 ::: code-group
 
 ```ts [uni-app x]
-import { createUniappAppCallKit } from '@/uni_modules/em-callkit-app-x'
+import { createUniappAppCallKit } from '@/uni_modules/em-callkit-app-x/index'
 ```
 
 ```ts [传统 uni-app]
-import { createUniappAppCallKit } from '@/uni_modules/em-callkit-app'
+import { createUniappAppCallKit } from '@/uni_modules/em-callkit-app/index'
 ```
 
 :::

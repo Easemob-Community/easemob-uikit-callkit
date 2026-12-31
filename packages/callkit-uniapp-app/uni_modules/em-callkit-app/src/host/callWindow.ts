@@ -1,3 +1,7 @@
+import * as nativeBridge from '../../native.js'
+import { resolveMiniWindowIcon } from './miniWindowIcon'
+import { miniIcons, voiceIcon } from './miniIcons'
+import { createNativeWindow } from './nativeWindow'
 import { attachCallStageHost, CALL_STAGE_ACTION, CALL_STAGE_VIEW, type CallStageHostOptions } from '../ui/callStageHost'
 import type { CallViewProps } from '../ui/callUiBridge'
 import type { AgoraSessionFactory } from '../rtc/types'
@@ -17,6 +21,10 @@ export interface CallWindowOptions {
   incomingRingtone?: string
   miniWindow?: {
     enabled: boolean
+    /** Default page preserves legacy behavior. Only native offers Android settings. */
+    mode?: 'page' | 'auto' | 'native'
+    /** 原生小窗图标，支持 /static/ 路径及 Base64。 */
+    icons?: { voice?: string; groupVoice?: string; video?: string }
     draggable?: boolean
     snapToEdge?: boolean
     backToMinimize?: boolean
@@ -29,6 +37,8 @@ export interface CallWindowOptions {
   onNavigationFailed?: (error: unknown, callId: string) => void
   onNavigate?: (url: string) => void | Promise<void>
 }
+
+declare const getCurrentPages: () => any[]
 
 const overlayEvent = 'em-callkit:overlay'
 const controlEvent = 'em-callkit:window'
@@ -78,6 +88,152 @@ export function attachCallWindow(options: CallStageHostOptions & CallWindowOptio
       player.play()
     } catch (error) { log(error) }
   }
+  let native: ReturnType<typeof createNativeWindow> | undefined
+  let retrySettings = false
+  let retryNative = false
+  let permissionOffered = false
+  let readyTimer: ReturnType<typeof setTimeout> | undefined
+
+  let pendingReady: (() => void) | undefined
+  let collapseTimer: ReturnType<typeof setTimeout> | undefined
+  let collapseId = 0
+  let lateClose = false
+
+  function cancelReady() {
+    clearTimeout(readyTimer)
+    readyTimer = undefined
+    pendingReady = undefined
+  }
+  function armReady() {
+    if (pendingReady && foreground && readyTimer === undefined) readyTimer = setTimeout(pendingReady, 5000)
+  }
+  function stopCollapse() {
+    clearTimeout(collapseTimer)
+    collapseTimer = undefined
+    collapsing = lateClose = false
+  }
+  function pageClosed() {
+    cancelReady()
+    pageId = ''
+    rtc?.detachPage()
+    if (!collapsing && !lateClose) return false
+    stopCollapse()
+    mode = incoming() ? 'incoming-banner' : 'minimized'
+    generation++
+    if (retryNative && foreground && mode === 'minimized') {
+      retryNative = false
+      prepareNative(false)
+    }
+    render()
+    return true
+  }
+  function cancelCollapse(timeout = false) {
+    stopCollapse()
+    lateClose = timeout
+    retryNative = false
+    dropNative()
+    render()
+  }
+  function armCollapse() {
+    if (!collapsing || !foreground || collapseTimer !== undefined) return
+    const attempt = collapseId
+    collapseTimer = setTimeout(() => {
+      if (!collapsing || attempt !== collapseId) return
+      // onUnload can be lost even when navigateBack has already popped the page.
+      try {
+        const pages = typeof getCurrentPages === 'function' ? getCurrentPages() : []
+        const route = (options.callPageUrl || '/pages/call/call').split('?')[0].replace(/^\//, '')
+        if (pages.length && pages.every(p => {
+          const id = p.options?.ckPage || p.$page?.options?.ckPage
+          return id ? id !== pageId : p.route && p.route.replace(/^\//, '') !== route
+        })) {
+          pageClosed()
+          return
+        }
+      } catch (error) { log(error) }
+      cancelCollapse(true)
+    }, 3500)
+  }
+  function beginCollapse() {
+    collapseId++
+    collapsing = true
+    armCollapse()
+  }
+  function dropNative() {
+    const old = native
+    native = undefined
+    old?.close()
+  }
+  function nativeData(prepare: boolean, media = rtc?.snapshot()) {
+    const video = view.mediaType === 'video'
+    const m = language.current()
+    const palette = theme.current()
+    const muted = media?.audioMuted ?? view.audioMuted
+    const cameraOff = video && (media?.videoMuted ?? view.videoMuted)
+    return {
+      video, uid: !prepare && video ? media?.featured || 0 : 0,
+      startedAt: media?.startedAt || 0,
+      hint: media?.reconnecting ? m.reconnecting : media?.startedAt ? '' : m.shortConnecting,
+      icon: video ? (view.groupMode ? '👥' : '📹') : '',
+      status: view.groupMode ? formatMessage(m.miniCount, media?.count ?? 0) : '',
+      muted: !!muted, cameraOff: !!cameraOff,
+      restore: m.restore, light: palette.appearance === 'light', background: palette.overlayBackgroundColor,
+      draggable: mini?.draggable !== false, snap: mini?.snapToEdge !== false,
+      ...(prepare ? {
+        miniIcons: video ? miniIcons : { 'microphone-off': miniIcons['microphone-off'], voice: voiceIcon },
+        position, left: mini?.defaultPosition === 'top-left'
+      } : {})
+    }
+  }
+  function prepareNative(userAction: boolean, retryDetach = true) {
+    if (!foreground || native || !mini?.mode || mini.mode === 'page') return false
+    if (!rtc || typeof nativeBridge.sendMiniWindow !== 'function') return false
+    const expectedPage = pageId
+    const start = () => {
+      if (expectedPage && pageId === expectedPage && !collapsing) {
+        if (busy || !foreground || !rtc?.snapshot().connected || (view as any).invitePicker) {
+          dropNative()
+          return
+        }
+        beginCollapse()
+      }
+      render()
+    }
+    const lease = createNativeWindow(nativeBridge, generation, {
+      prepared: start,
+      suspended() {
+        if (native === lease) hide()
+      },
+      detached() {
+        if (native !== lease) return
+        native = undefined
+        if (pendingReady) { retryNative = true; return }
+        if (!retryDetach || !prepareNative(false, false)) start()
+      },
+      fallback() {
+        if (native !== lease) return
+        native = undefined
+        retrySettings = false
+        if (pendingReady) { retryNative = true; return }
+        start()
+      },
+      settings() { retrySettings = true },
+      prompted() { permissionOffered = true },
+      move(point) { position = point },
+      restore() { if (!busy && !pageId && mode === 'minimized') open() },
+      released() { if (!busy && foreground && !pageId && mode === 'minimized') open(true) },
+      rollback: render, log
+    })
+    native = lease
+    const key = view.mediaType === 'video' ? 'video' : view.groupMode ? 'groupVoice' : 'voice'
+    resolveMiniWindowIcon(mini.icons?.[key], customIcon => {
+      if (native !== lease) return
+      const data = nativeData(true)
+      lease.prepare(customIcon ? { ...data, customIcon } : data,
+        userAction && !permissionOffered && mini.mode === 'native' ? language.current() : undefined)
+    })
+    return true
+  }
   function hideOverlay() {
     clearTimeout(fallback)
     fallback = undefined
@@ -86,13 +242,16 @@ export function attachCallWindow(options: CallStageHostOptions & CallWindowOptio
     uni.$emit(overlayEvent, { mode: 'hidden', generation: ++generation, release })
   }
   function reset() {
+    cancelReady()
+    stopCollapse()
+    dropNative()
+    retryNative = retrySettings = permissionOffered = false
     cancelRelease()
     if (pageId) uni.$emit(CALL_STAGE_VIEW, { visible: false, callId, pageId })
     if (enabled) hideOverlay()
     ring(false)
     mode = 'hidden'
     pageId = callId = busy = ''
-    collapsing = false
     position = undefined
     navigationFailures = 0
     if (rtc) {
@@ -115,9 +274,13 @@ export function attachCallWindow(options: CallStageHostOptions & CallWindowOptio
         windowSession: rtc ? { callId, pageId, ...media } : undefined,
         canMinimize: !busy && !(view as any).invitePicker && (incoming() ? banner : !!media?.connected),
         backToMinimize: incoming() || mini?.backToMinimize !== false,
-        collapse: collapsing
+        collapse: collapsing, collapseId
       })
     } else if (floating() && foreground && !releasing && busy !== 'hangup') {
+      if (mode === 'minimized' && native) {
+        native.update(nativeData(false, media))
+        return
+      }
       const video = view.mediaType === 'video'
       const m = language.current()
       const caller = view.remoteName || view.callerId || m.unknown
@@ -140,9 +303,10 @@ export function attachCallWindow(options: CallStageHostOptions & CallWindowOptio
       }, 800)
     }
   }
-  function open() {
+  function open(released = false) {
     if (!callId || disposed || pageId || (enabled && !foreground)) return
     if (releasing) return
+    if (native && !released) { native.release(); return }
     // Cross-context unbind must finish before a restored page binds the same UID.
     if (mode === 'minimized' && surface && rtc?.snapshot().featured) {
       const old = surface
@@ -162,24 +326,34 @@ export function attachCallWindow(options: CallStageHostOptions & CallWindowOptio
     const fail = (error: unknown) => {
       if (pageId !== id || disposed) return
       log(error)
+      cancelReady()
       navigationFailures++
       pageId = ''
       try { options.onNavigationFailed?.(error, callId) } catch (callbackError) { log(callbackError) }
       if (!callId || pageId || disposed) return
       if (enabled) {
         mode = incoming() ? 'incoming-banner' : 'minimized'
+        if (retryNative && foreground && mode === 'minimized') {
+          retryNative = false
+          prepareNative(false)
+        } else native?.rollback()
         render()
       }
     }
     try {
+      if (native) {
+        pendingReady = () => fail(new Error('通话页面没有就绪'))
+        armReady()
+      }
       if (options.onNavigate) options.onNavigate(url)?.catch(fail)
       else uni.navigateTo({ url, fail })
     } catch (error) { fail(error) }
   }
-  function minimize() {
-    if (!pageId || collapsing || busy || (view as any).invitePicker ||
+  function minimize(userAction = false) {
+    if (!foreground || native || !pageId || collapsing || busy || (view as any).invitePicker ||
         !(incoming() ? banner : rtc?.snapshot().connected)) return false
-    collapsing = true
+    if (!incoming() && prepareNative(userAction)) return true
+    beginCollapse()
     render()
     return true
   }
@@ -231,6 +405,10 @@ export function attachCallWindow(options: CallStageHostOptions & CallWindowOptio
       if (enabled && id === callId) {
         busy = action
         if (action === 'hangup' && rtc) {
+          cancelReady()
+          stopCollapse()
+          dropNative()
+          retryNative = retrySettings = false
           cancelRelease()
           hideOverlay()
           cleanup = Promise.all([cleanup, rtc.dispose()]).then(() => undefined).catch(log)
@@ -253,20 +431,18 @@ export function attachCallWindow(options: CallStageHostOptions & CallWindowOptio
         return true
       }
       if (action.type === 'ready') {
+        if (pageId && action.pageId === pageId && pendingReady) {
+          cancelReady()
+          retryNative = false
+          dropNative()
+        }
         navigationFailures = 0
         return !pageId
       }
       if (action.callId !== callId) return true
       if (action.type === 'closed') {
         if (!pageId || action.pageId !== pageId) return true
-        pageId = ''
-        rtc?.detachPage()
-        if (!collapsing) return false
-        collapsing = false
-        mode = incoming() ? 'incoming-banner' : 'minimized'
-        generation++
-        render()
-        return true
+        return pageClosed()
       }
       if (action.type === 'hangup') return busy === 'hangup'
       if (busy && action.type === 'back') return true
@@ -281,6 +457,7 @@ export function attachCallWindow(options: CallStageHostOptions & CallWindowOptio
 
   function control(event: any) {
     if (disposed || !enabled || !event) return
+    if (native && !event.pageId) return
     if (event.type === 'probe') {
       navigationFailures = 0
       if (floating() && !pageId) render()
@@ -300,8 +477,9 @@ export function attachCallWindow(options: CallStageHostOptions & CallWindowOptio
       return
     }
     if (event.pageId && event.pageId === pageId) {
-      if (event.type === 'minimize') minimize()
-      if (event.type === 'cancel-collapse') { collapsing = false; render() }
+      if (event.type === 'minimize') minimize(true)
+      if (event.type === 'cancel-collapse' && collapsing &&
+          (event.collapseId == null || event.collapseId === collapseId)) cancelCollapse()
       return
     }
     if (!floating() || pageId || event.generation !== generation || !foreground) return
@@ -332,27 +510,47 @@ export function attachCallWindow(options: CallStageHostOptions & CallWindowOptio
     await owner.command(request)
   }
   function hide() {
+    if (!foreground) return
     foreground = false
+    clearTimeout(readyTimer)
+    readyTimer = undefined
+    clearTimeout(collapseTimer)
+    collapseTimer = undefined
+    retryNative = (mini?.mode === 'native' || mini?.mode === 'auto') &&
+      (mode === 'minimized' || collapsing || !!pendingReady)
+    dropNative()
     rtc?.setForeground(false)
     cancelRelease()
     hideOverlay()
     ring(false)
   }
   function show() {
+    if (foreground) return
     navigationFailures = 0
     foreground = true
+    armReady()
+    armCollapse()
     rtc?.setForeground(true)
+    if (retrySettings && pageId && !busy) {
+      retrySettings = false
+      minimize()
+    } else if (retryNative && mode === 'minimized' && !busy) {
+      retryNative = false
+      prepareNative(false)
+    }
     if (mode === 'fullscreen' && !pageId && !busy) open()
     render()
   }
   if (enabled) {
     uni.$on(controlEvent, control)
     uni.$on('em-callkit:rtc', command)
+    uni.$on('em-callkit:app-hide', hide)
+    uni.$on('em-callkit:app-show', show)
     uni.onAppHide?.(hide)
     uni.onAppShow?.(show)
   }
   return {
-    minimize, restore() { if (floating() && !busy) open() },
+    minimize: () => minimize(false), restore() { if (floating() && !busy) open() },
     getMessages: language.current,
     setLanguage: language.setLanguage, getLanguage: language.getLanguage,
     setThemeMode: theme.setThemeMode, getThemeMode: theme.getThemeMode,
@@ -367,6 +565,8 @@ export function attachCallWindow(options: CallStageHostOptions & CallWindowOptio
       if (enabled) {
         uni.$off(controlEvent, control)
         uni.$off('em-callkit:rtc', command)
+        uni.$off('em-callkit:app-hide', hide)
+        uni.$off('em-callkit:app-show', show)
         uni.offAppHide?.(hide)
         uni.offAppShow?.(show)
       }

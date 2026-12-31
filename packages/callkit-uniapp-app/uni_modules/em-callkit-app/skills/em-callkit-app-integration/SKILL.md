@@ -68,7 +68,7 @@ const host = await createCallKitHost({
 在修改任何代码前，先检查宿主项目根目录：
 
 1. **确认平台与页面类型**：
-   - 检查 `manifest.json` 与 `pages/`：目标项目必须是 **传统 uni-app App（Android API 21+ / iOS 16+，`"vueVersion": "3"`，支持 `.nvue` 原生页面，HBuilderX 4.0+）**。
+   - 检查 `manifest.json` 与 `pages/`：目标项目必须是 **传统 uni-app App（Android API 21+ / iOS 16+，`"vueVersion": "3"`，支持 `.nvue` 原生页面，HBuilderX 5.34+）**。
    - **不支持** Web/H5、微信小程序、鸿蒙 NEXT 或 Vue 2；若宿主是 `.uvue` / Vapor 的 **uni-app x** 工程，也不适用本插件（应提示用户改装 UniApp X 专用的 CallKit 插件）。若宿主为上述不匹配平台，立即停止并告知用户。
 2. **确认 `uni_modules` 插件**：
    - 确认存在 `uni_modules/em-callkit-app`。
@@ -140,7 +140,9 @@ HBuilderX 只会自动下载 `uni_modules.dependencies`，**不会**自动安装
 
 从路由参数 `ckPage` 取得 `pageId`，先订阅 `em-callkit:view`，再通过 `em-callkit:action` 发送 `{ type: 'ready', pageId }`。只处理匹配的页面快照。绑定当前 `callId` 后，接听、挂断、媒体操作和 `closed` 都携带 `callId` 与 `pageId`。卸载时移除监听并只上报一次 `closed`。
 
-保留 `@invite-action="sendAction('group-invite', $event)"`。系统返回时优先关闭选人面板，接听处理中拦截返回。允许收起且已配置 `backToMinimize` 时进入小窗，其余场景交给宿主处理 `back`。保留模板中的 `collapse` 和 `cancel-collapse` 处理，避免把收起误判成挂断。
+保留 `@invite-action="sendAction('group-invite', $event)"`。系统返回时优先关闭选人面板，接听处理中拦截返回。允许收起且已配置 `backToMinimize` 时进入小窗，其余场景交给宿主处理 `back`。升级时同步替换通话页模板。自定义页面在导航失败时通过 `cancel-collapse` 原样回传 `pageId`、`callId` 和本次 `collapseId`，收到宿主的 `collapse: false` 后清除 `shrinking`。这样迟到的失败回调不会打断下一次收起。
+
+收起后 3.5 秒未收到 `closed` 时，宿主检查页面栈。确认通话页已退出就完成收起，否则恢复全屏。原生小窗恢复全屏后 5 秒未收到页面 `ready` 时回到小窗。进入后台暂停这两项检查，回到前台重新计时。
 
 2. **在宿主 `pages.json` 中注册路由**：
    ```json
@@ -172,6 +174,7 @@ const windowOptions = {
   incomingRingtone,
   miniWindow: {
     enabled: true,
+    mode: 'auto' as const,
     createSession: () => new RtcCallSession(),
     draggable: true,
     snapToEdge: true,
@@ -180,6 +183,29 @@ const windowOptions = {
   }
 }
 ```
+
+### 原生通话小窗
+
+`miniWindow.mode` 只影响接通后收起的通话。省略或设为 `page` 沿用原有页面实现，`auto` 优先使用可用的原生能力且不跳转设置，`native` 在 Android 用户主动收起时提供悬浮窗授权入口，每通电话最多提示一次。程序调用 `minimize()` 不触发授权。拒绝、无权限声明、基座未包含 CallKit 原生模块或原生窗口不可用时回退页面，再无页面宿主时尝试恢复全屏。请保留原页面配置用于降级和来电横幅。
+
+原生小窗可通过 `miniWindow.icons` 分别设置单聊语音 `voice`、群聊语音 `groupVoice` 和视频无画面时的占位图 `video`。每项独立可选，支持项目静态路径（如 `/static/call/voice.png`）、纯 Base64 或带 `data:image/png;base64,` 前缀的图片。建议使用方形 PNG。不请求网络图片。未配置、文件读取超时或图片解码失败时，该项使用插件默认图标。页面小窗及来电横幅保持原样。
+
+```ts
+// 放在 miniWindow 内，与 mode 和 createSession 同级
+icons: {
+  voice: '/static/call/voice.png',
+  groupVoice: '/static/call/group.png',
+  video: videoIconBase64  // 业务提供的 Base64 字符串
+}
+```
+
+请使用配套的 RTC 1.1.3 或更高版本。原生小窗由 CallKit 的 `utssdk` 实现，直接复用 RTC 的视频渲染接口。升级后将业务导入路径改为 `@/uni_modules/em-callkit-app/index`，插件根路径留给 UTS 原生接口。请重新制作包含 CallKit 和 Agora 的自定义基座并重新打包发行，仅更新 JS 无法添加原生模块。
+
+- Android 8+ 使用 TYPE_APPLICATION_OVERLAY，具备跨应用显示能力。只在需要该功能的宿主 `manifest.json` 的 `app-plus.distribute.android.permissions` 声明 `<uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />`。插件自身不合入该权限。系统设置返回后重新检查授权。需要严格限制在应用内时请在 Android 选择 `page`。
+- iOS 小窗挂载于通话所在 UIWindow，复用当前引擎渲染远端 UIView。仅用于前台，不启用系统 PiP 或后台摄像头。
+- 宿主监听应用前后台。如运行环境缺少 uni.onAppShow / uni.onAppHide，在 App.vue 的应用显示和隐藏回调中分别执行 `uni.$emit('em-callkit:app-show')` 和 `uni.$emit('em-callkit:app-hide')`。不要在页面生命周期中发送。应用退后台移除原生窗，回到前台根据当前通话重建。
+- 原生小窗支持拖动、吸边、计时、主题、静音与摄像头状态、群人数和远端选流。视频不可用时使用图标。恢复全屏等待小窗解绑确认，导航失败允许再次点击。切页无需重新入房。
+
 
 - 模式 A 调用 `initAndLoginCallKit({ appKey, userId, token, ...windowOptions })`。
 - 模式 B 调用 `attachCallKitToClient({ client, currentUser: { userId }, ...windowOptions })`。
@@ -198,14 +224,14 @@ const windowOptions = {
 
 ```ts
 import { onShow, onHide, onUnload } from '@dcloudio/uni-app'
-import { registerCallSurface } from '@/uni_modules/em-callkit-app'
+import { registerCallSurface } from '@/uni_modules/em-callkit-app/index'
 const surface = registerCallSurface('call-overlay-index')
 onShow(surface.show)
 onHide(surface.hide)
 onUnload(surface.dispose)
 ```
 
-**传统端小窗需使用 `em-agora-rtc-uts` 1.1.2 或更高版本。** 1.1.2 将原生事件监听注册移至引擎初始化阶段，修复小窗恢复全屏时页面可能覆盖宿主监听的问题。从 1.1.1 升级仅涉及 JS，无需重新制作基座。
+**CallKit 1.1.0 需使用 `em-agora-rtc-uts` 1.1.3 或更高版本。** Agora iOS SDK 由 RTC 插件内部引用，CallKit 无需重复声明 Pod。
 
 ## Step 5：接入拨号业务入口与用户资料预热
 

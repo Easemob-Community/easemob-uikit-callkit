@@ -11,7 +11,7 @@
 
 ### 让 App 的 CallKit 使用同一个连接 {#app-端连接复用完整封装}
 
-确保宿主原有的 `ChatClient.init` 已注册 `[ChatManager, UserInfoManager, GroupManager]`，登录成功后调用 `attachCallKitToClient`，登出前调用 `detachCallKit`。下面是 uni-app x 的 `host-existing-client.ts`。传统 uni-app 将导入路径换成 `@/uni_modules/em-callkit-app`。
+确保宿主原有的 `ChatClient.init` 已注册 `[ChatManager, UserInfoManager, GroupManager]`，登录成功后调用 `attachCallKitToClient`，登出前调用 `detachCallKit`。下面是 uni-app x 的 `host-existing-client.ts`。传统 uni-app 将导入路径换成 `@/uni_modules/em-callkit-app/index`。
 
 `attachCallWindow` 已包含 `attachCallStageHost` 和页面导航。升级时移除旧的事件桥和 `callUi.onChange` 跳转逻辑，避免打开两个通话页。可将[窗口配置](./call-window)直接传给此模板的 `attachCallKitToClient`。
 
@@ -28,7 +28,7 @@ import {
   type SDK5ChatClient,
   type UniappAppCallKit,
   type UserProfile
-} from '@/uni_modules/em-callkit-app-x'
+} from '@/uni_modules/em-callkit-app-x/index'
 
 export { CALL_TYPE }
 

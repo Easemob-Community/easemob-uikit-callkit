@@ -10,7 +10,7 @@ import {
   type SDK5ChatClient,
   type UniappAppCallKit,
   type UserProfile
-} from '@/uni_modules/em-callkit-app'
+} from '@/uni_modules/em-callkit-app/index'
 
 export { CALL_TYPE }
 

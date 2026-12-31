@@ -10,8 +10,8 @@
 import { RtcCallSession } from '@/uni_modules/em-agora-rtc-uts-x/rtc-call-session'
 import incomingRingtone from '@/uni_modules/em-callkit-app-x/static/ringtones/incoming.mp3'
 import { CALL_TYPE } from '@easemob-community/callkit-core-v5'
-import { createCallKitHost } from '@/uni_modules/em-callkit-app-x'
-import type { CallKitHost, CreateCallKitHostOptions, ImConnectionChangeEvent } from '@/uni_modules/em-callkit-app-x'
+import { createCallKitHost } from '@/uni_modules/em-callkit-app-x/index'
+import type { CallKitHost, CreateCallKitHostOptions, ImConnectionChangeEvent } from '@/uni_modules/em-callkit-app-x/index'
 
 export { CALL_TYPE }
 
@@ -70,7 +70,7 @@ export async function loginAndCreateCallKit(options: DemoLoginOptions): Promise<
     },
     language: 'system',
     incomingCallMode: 'banner',
-    miniWindow: { enabled: true, createSession: () => new RtcCallSession() },
+    miniWindow: { enabled: true, mode: 'native', createSession: () => new RtcCallSession() },
     incomingRingtone,
     ...options,
     onImConnectionChange: (event) => {

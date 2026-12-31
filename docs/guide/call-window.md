@@ -4,6 +4,12 @@
 
 两项功能可独立开启，仅在 App 前台使用。锁屏通知、进程唤醒和系统画中画需要另外接入。升级前先检查插件是否导出 `attachCallWindow`、包含 `em-call-overlay`，并换用配套的[全屏通话页模板](./advanced#app-通话页-json-事件桥协议)。
 
+## 从 1.0.8 升级
+
+从 1.1.0 起，原生小窗由 CallKit 提供。传统 uni-app 从 `@/uni_modules/em-callkit-app/index` 导入业务 API，uni-app x 从 `@/uni_modules/em-callkit-app-x/index` 导入。插件根路径供 UTS 原生接口使用。重新制作包含 CallKit 和 RTC 的自定义基座，并同步更新通话页模板。两个平台均需将对应的 RTC 插件升级至 1.1.3 或更高版本，以免 iOS 编译时找不到 AgoraRtcKit。
+
+`miniWindow.mode` 默认使用 `page`。选择 `auto` 时优先使用原生小窗，无法使用时回退到页面小窗。选择 `native` 时，Android 用户主动收起通话还可进入悬浮窗授权设置。Android 宿主按需声明 `android.permission.SYSTEM_ALERT_WINDOW`，保留页面小窗作为降级方案。
+
 ## 配置窗口 {#options}
 
 按平台选择以下配置。在[独立登录](../api/host/create-callkit-host)时把 `...windowOptions` 放进 `createCallKitHost` 的参数对象。已有 IM 连接时，将它放进[复用模板](./advanced#app-端连接复用完整封装)的 `attachCallKitToClient` 参数，或直接传给 `attachCallWindow`。每个连接只挂载一次。
@@ -44,6 +50,19 @@ const windowOptions = {
 | `defaultPosition` | 默认 `'top-right'`，可改为 `'top-left'`。 |
 | `backToMinimize` | 默认按系统返回键收起已接通的通话。设为 `false` 时交给通话页处理返回动作。 |
 | `subscribeActiveSpeaker` | 可选回调 `(callId, update) => unsubscribe`。向 `update` 传入发言者的数字 RTC UID，无人发言时传 `0`。 |
+
+## 自定义原生小窗图标
+
+原生小窗可通过 `miniWindow.icons` 分别设置单聊语音 `voice`、群聊语音 `groupVoice` 和视频无画面时的占位图 `video`。每项独立可选，支持项目静态路径（如 `/static/call/voice.png`）、纯 Base64 或带 `data:image/png;base64,` 前缀的图片。建议使用方形 PNG。不请求网络图片。未配置、文件读取超时或图片解码失败时，该项使用插件默认图标。页面小窗及来电横幅保持原样。
+
+```ts
+// 放在 miniWindow 内，与 mode 和 createSession 同级
+icons: {
+  voice: '/static/call/voice.png',
+  groupVoice: '/static/call/group.png',
+  video: videoIconBase64  // 业务提供的 Base64 字符串
+}
+```
 
 ## 在业务页挂载浮层
 
@@ -93,7 +112,7 @@ onHide(() => { active.value = false })
 
 ```ts
 import { onShow, onHide, onUnload } from '@dcloudio/uni-app'
-import { registerCallSurface } from '@/uni_modules/em-callkit-app'
+import { registerCallSurface } from '@/uni_modules/em-callkit-app/index'
 
 const surface = registerCallSurface('call-overlay-index')
 onShow(surface.show)
